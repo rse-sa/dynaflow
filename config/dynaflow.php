@@ -14,6 +14,8 @@ return [
         'instance' => \RSE\DynaFlow\Models\DynaflowInstance::class,
         'data' => \RSE\DynaFlow\Models\DynaflowData::class,
         'step_execution' => \RSE\DynaFlow\Models\DynaflowStepExecution::class,
+        'parallel_execution' => \RSE\DynaFlow\Models\DynaflowParallelExecution::class,
+        'step_assignee' => \RSE\DynaFlow\Models\DynaflowStepAssignee::class,
     ],
 
     /*

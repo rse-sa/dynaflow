@@ -79,7 +79,7 @@ class DynaflowStep extends Model
 
     public function assignees(): HasMany
     {
-        return $this->hasMany(DynaflowStepAssignee::class);
+        return $this->hasMany(dynaflowStepAssigneeModel());
     }
 
     public function executions(): HasMany

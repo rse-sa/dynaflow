@@ -5,7 +5,6 @@ namespace RSE\DynaFlow\Actions;
 use RSE\DynaFlow\Contracts\ActionHandler;
 use RSE\DynaFlow\Contracts\ActionResult;
 use RSE\DynaFlow\Jobs\ExecuteAutoStepJob;
-use RSE\DynaFlow\Models\DynaflowParallelExecution;
 use RSE\DynaFlow\Models\DynaflowStep;
 use RSE\DynaFlow\Support\DynaflowContext;
 
@@ -50,6 +49,8 @@ class ParallelActionHandler implements ActionHandler
         $instance->update(['metadata' => $metadata]);
 
         // Create parallel execution records for each branch
+        $parallelExecutionModel = dynaflowParallelExecutionModel();
+
         foreach ($branches as $branchKey) {
             $branchStep = $workflow->steps()->where('key', $branchKey)->first();
 
@@ -58,7 +59,7 @@ class ParallelActionHandler implements ActionHandler
             }
 
             // Create parallel execution record
-            DynaflowParallelExecution::create([
+            $parallelExecutionModel::create([
                 'dynaflow_instance_id' => $instance->id,
                 'group_id' => $groupId,
                 'branch_key' => $branchKey,

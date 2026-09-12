@@ -4,7 +4,6 @@ namespace RSE\DynaFlow\Actions;
 
 use RSE\DynaFlow\Contracts\ActionHandler;
 use RSE\DynaFlow\Contracts\ActionResult;
-use RSE\DynaFlow\Models\DynaflowParallelExecution;
 use RSE\DynaFlow\Models\DynaflowStep;
 use RSE\DynaFlow\Support\DynaflowContext;
 
@@ -34,7 +33,8 @@ class JoinActionHandler implements ActionHandler
         }
 
         // Get all parallel executions for this group
-        $executions = DynaflowParallelExecution::where('dynaflow_instance_id', $instance->id)
+        $parallelExecutionModel = dynaflowParallelExecutionModel();
+        $executions = $parallelExecutionModel::where('dynaflow_instance_id', $instance->id)
             ->where('group_id', $groupId)
             ->get();
 

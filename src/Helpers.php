@@ -2,6 +2,8 @@
 
 use RSE\DynaFlow\Models\DynaflowData;
 use RSE\DynaFlow\Models\DynaflowInstance;
+use RSE\DynaFlow\Models\DynaflowParallelExecution;
+use RSE\DynaFlow\Models\DynaflowStepAssignee;
 use RSE\DynaFlow\Models\DynaflowStepExecution;
 
 if (! function_exists('dynaflowInstanceModel')) {
@@ -37,5 +39,29 @@ if (! function_exists('dynaflowStepExecutionModel')) {
     function dynaflowStepExecutionModel(): string
     {
         return config('dynaflow.models.step_execution', DynaflowStepExecution::class);
+    }
+}
+
+if (! function_exists('dynaflowParallelExecutionModel')) {
+    /**
+     * Get the configured DynaflowParallelExecution model class.
+     *
+     * @return class-string<DynaflowParallelExecution>
+     */
+    function dynaflowParallelExecutionModel(): string
+    {
+        return config('dynaflow.models.parallel_execution', DynaflowParallelExecution::class);
+    }
+}
+
+if (! function_exists('dynaflowStepAssigneeModel')) {
+    /**
+     * Get the configured DynaflowStepAssignee model class.
+     *
+     * @return class-string<DynaflowStepAssignee>
+     */
+    function dynaflowStepAssigneeModel(): string
+    {
+        return config('dynaflow.models.step_assignee', DynaflowStepAssignee::class);
     }
 }
