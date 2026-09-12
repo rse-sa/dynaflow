@@ -377,4 +377,76 @@ class DynaflowEngineTest extends TestCase
             decision: 'approved'
         );
     }
+
+    /**
+     * CORE-145 — transitionTo() must pass $instance into
+     * canUserExecuteStep() so authorization is scoped to the instance being
+     * transitioned, not every instance that ever visited this step key. Two
+     * instances of the same workflow/step, each with its own instance-scoped
+     * assignee row: userA must be denied on instanceB and vice versa.
+     */
+    public function test_transition_authorization_is_scoped_to_the_instance()
+    {
+        $userA = User::factory()->create();
+        $userB = User::factory()->create();
+        $model = TestModel::factory()->create();
+
+        $dynaflow = Dynaflow::factory()->create([
+            'topic'  => $model->getMorphClass(),
+            'action' => 'update',
+        ]);
+
+        $step1 = DynaflowStep::factory()->create(['dynaflow_id' => $dynaflow->id, 'order' => 1]);
+        $step2 = DynaflowStep::factory()->create(['dynaflow_id' => $dynaflow->id, 'order' => 2]);
+        $step1->allowedTransitions()->attach($step2->id);
+
+        $instanceA = DynaflowInstance::factory()->create([
+            'dynaflow_id'       => $dynaflow->id,
+            'current_step_id'   => $step1->id,
+            'triggered_by_type' => $userA->getMorphClass(),
+            'triggered_by_id'   => $userA->getKey(),
+        ]);
+
+        $instanceB = DynaflowInstance::factory()->create([
+            'dynaflow_id'       => $dynaflow->id,
+            'current_step_id'   => $step1->id,
+            'triggered_by_type' => $userB->getMorphClass(),
+            'triggered_by_id'   => $userB->getKey(),
+        ]);
+
+        $step1->assignees()->create([
+            'assignable_type'      => $userA->getMorphClass(),
+            'assignable_id'        => $userA->getKey(),
+            'dynaflow_instance_id' => $instanceA->id,
+        ]);
+
+        $step1->assignees()->create([
+            'assignable_type'      => $userB->getMorphClass(),
+            'assignable_id'        => $userB->getKey(),
+            'dynaflow_instance_id' => $instanceB->id,
+        ]);
+
+        // userA cannot act on instanceB.
+        try {
+            $this->engine->transitionTo(instance: $instanceB->fresh(), targetStep: $step2, user: $userA, decision: 'approved');
+            $this->fail('Expected authorization exception was not thrown.');
+        } catch (\Exception $e) {
+            $this->assertSame('User not authorized to execute this step', $e->getMessage());
+        }
+
+        // userB cannot act on instanceA.
+        try {
+            $this->engine->transitionTo(instance: $instanceA->fresh(), targetStep: $step2, user: $userB, decision: 'approved');
+            $this->fail('Expected authorization exception was not thrown.');
+        } catch (\Exception $e) {
+            $this->assertSame('User not authorized to execute this step', $e->getMessage());
+        }
+
+        // Legitimate same-instance transitions still succeed.
+        $this->engine->transitionTo(instance: $instanceA->fresh(), targetStep: $step2, user: $userA, decision: 'approved');
+        $this->engine->transitionTo(instance: $instanceB->fresh(), targetStep: $step2, user: $userB, decision: 'approved');
+
+        $this->assertEquals($step2->id, $instanceA->fresh()->current_step_id);
+        $this->assertEquals($step2->id, $instanceB->fresh()->current_step_id);
+    }
 }

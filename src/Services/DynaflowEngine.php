@@ -573,7 +573,7 @@ class DynaflowEngine
             'user_id'     => $user->getKey(),
         ]);
 
-        if (! $this->validator->canUserExecuteStep($sourceStep, $user)) {
+        if (! $this->validator->canUserExecuteStep($sourceStep, $user, $instance)) {
             $this->logger->debug('Authorization failed', ['step_key' => $sourceStep?->key, 'user_id' => $user->getKey()]);
             throw new Exception('User not authorized to execute this step');
         }
