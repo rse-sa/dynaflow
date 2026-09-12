@@ -18,7 +18,7 @@ class ParallelActionHandler implements ActionHandler
 {
     public function execute(DynaflowStep $step, DynaflowContext $ctx): ActionResult
     {
-        $config = $step->getActionConfig();
+        $config = $step->getActionConfigs();
         $branches = $config['branches'] ?? [];
 
         if (empty($branches)) {

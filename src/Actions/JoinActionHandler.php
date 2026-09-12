@@ -17,7 +17,7 @@ class JoinActionHandler implements ActionHandler
 {
     public function execute(DynaflowStep $step, DynaflowContext $ctx): ActionResult
     {
-        $config = $step->getActionConfig();
+        $config = $step->getActionConfigs();
         $groupId = $config['group_id'] ?? $this->findActiveGroupId($ctx);
 
         if (! $groupId) {

@@ -26,7 +26,7 @@ class SubWorkflowActionHandler implements ActionHandler
 
     public function execute(DynaflowStep $step, DynaflowContext $ctx): ActionResult
     {
-        $config = $step->getActionConfig();
+        $config = $step->getActionConfigs();
         $topic = $config['topic'] ?? null;
         $action = $config['action'] ?? null;
         $waitForCompletion = $config['wait_for_completion'] ?? false;

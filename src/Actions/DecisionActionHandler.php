@@ -28,7 +28,7 @@ class DecisionActionHandler implements ActionHandler
 
     public function execute(DynaflowStep $step, DynaflowContext $ctx): ActionResult
     {
-        $config = $step->getActionConfig();
+        $config = $step->getActionConfigs();
         $mode = $config['mode'] ?? 'expression';
 
         return match ($mode) {

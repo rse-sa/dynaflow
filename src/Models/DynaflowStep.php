@@ -220,6 +220,19 @@ class DynaflowStep extends Model
     }
 
     /**
+     * Get the entire action_config array. Prefer keyed access via
+     * {@see getActionConfig()} when you only need one setting; use this when
+     * an action handler needs the full map (e.g. `ParallelActionHandler` /
+     * `JoinActionHandler` — the whole config is the handler's payload).
+     *
+     * @return array<string, mixed>
+     */
+    public function getActionConfigs(): array
+    {
+        return $this->action_config ?? [];
+    }
+
+    /**
      * Set action configuration
      */
     public function setActionConfig(array $config): self

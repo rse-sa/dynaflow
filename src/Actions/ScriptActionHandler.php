@@ -19,7 +19,7 @@ class ScriptActionHandler implements ActionHandler
 {
     public function execute(DynaflowStep $step, DynaflowContext $ctx): ActionResult
     {
-        $config = $step->getActionConfig();
+        $config = $step->getActionConfigs();
         $scriptKey = $config['script'] ?? null;
 
         if (! $scriptKey) {
