@@ -570,12 +570,10 @@ class DynaflowEngine
             'from'        => $sourceStep?->key,
             'to'          => $targetStep->key,
             'decision'    => $decision,
-            'user_id'     => $user?->getKey(),
+            'user_id'     => $user->getKey(),
         ]);
 
-        // A null user is a pre-authorized external actor (e.g. public token approval);
-        // authorization was already enforced by the caller via the token.
-        if ($user !== null && ! $this->validator->canUserExecuteStep($sourceStep, $user)) {
+        if (! $this->validator->canUserExecuteStep($sourceStep, $user)) {
             $this->logger->debug('Authorization failed', ['step_key' => $sourceStep?->key, 'user_id' => $user->getKey()]);
             throw new Exception('User not authorized to execute this step');
         }
@@ -618,8 +616,8 @@ class DynaflowEngine
             $execution = $stepExecutionModel::create([
                 'dynaflow_instance_id' => $instance->id,
                 'dynaflow_step_id'     => $ctx->sourceStep->id,
-                'executed_by_type'     => $ctx->user?->getMorphClass(),
-                'executed_by_id'       => $ctx->user?->getKey(),
+                'executed_by_type'     => $ctx->user->getMorphClass(),
+                'executed_by_id'       => $ctx->user->getKey(),
                 'decision'             => $ctx->decision,
                 'note'                 => $ctx->notes,
                 'duration'             => (int) ($durationSeconds / 60), // Convert to minutes for storage
@@ -723,7 +721,7 @@ class DynaflowEngine
         $this->logger->debug('Cancellation requested', [
             'instance_id' => $instance->id,
             'decision'    => $decision,
-            'user_id'     => $user?->getKey(),
+            'user_id'     => $user->getKey(),
         ]);
 
         $sourceStep = $instance->currentStep;
@@ -749,8 +747,8 @@ class DynaflowEngine
                 $execution = $stepExecutionModel::create([
                     'dynaflow_instance_id' => $instance->id,
                     'dynaflow_step_id'     => $ctx->sourceStep->id,
-                    'executed_by_type'     => $ctx->user?->getMorphClass(),
-                    'executed_by_id'       => $ctx->user?->getKey(),
+                    'executed_by_type'     => $ctx->user->getMorphClass(),
+                    'executed_by_id'       => $ctx->user->getKey(),
                     'decision'             => $ctx->decision,
                     'note'                 => $ctx->notes,
                     'duration'             => (int) ($durationSeconds / 60),
