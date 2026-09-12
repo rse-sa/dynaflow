@@ -84,7 +84,7 @@ class DynaflowStep extends Model
 
     public function executions(): HasMany
     {
-        return $this->hasMany(DynaflowStepExecution::class);
+        return $this->hasMany(dynaflowStepExecutionModel());
     }
 
     public function canTransitionTo(DynaflowStep $step): bool

@@ -13,6 +13,7 @@ return [
     'models' => [
         'instance' => \RSE\DynaFlow\Models\DynaflowInstance::class,
         'data' => \RSE\DynaFlow\Models\DynaflowData::class,
+        'step_execution' => \RSE\DynaFlow\Models\DynaflowStepExecution::class,
     ],
 
     /*

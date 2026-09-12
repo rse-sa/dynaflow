@@ -2,6 +2,7 @@
 
 use RSE\DynaFlow\Models\DynaflowData;
 use RSE\DynaFlow\Models\DynaflowInstance;
+use RSE\DynaFlow\Models\DynaflowStepExecution;
 
 if (! function_exists('dynaflowInstanceModel')) {
     /**
@@ -24,5 +25,17 @@ if (! function_exists('dynaflowDataModel')) {
     function dynaflowDataModel(): string
     {
         return config('dynaflow.models.data', DynaflowData::class);
+    }
+}
+
+if (! function_exists('dynaflowStepExecutionModel')) {
+    /**
+     * Get the configured DynaflowStepExecution model class.
+     *
+     * @return class-string<DynaflowStepExecution>
+     */
+    function dynaflowStepExecutionModel(): string
+    {
+        return config('dynaflow.models.step_execution', DynaflowStepExecution::class);
     }
 }

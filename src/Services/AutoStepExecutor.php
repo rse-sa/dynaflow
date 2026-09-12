@@ -13,7 +13,6 @@ use RSE\DynaFlow\Jobs\ExecuteAutoStepJob;
 use RSE\DynaFlow\Jobs\ResumeDelayedStepJob;
 use RSE\DynaFlow\Models\DynaflowInstance;
 use RSE\DynaFlow\Models\DynaflowStep;
-use RSE\DynaFlow\Models\DynaflowStepExecution;
 use RSE\DynaFlow\Support\DynaflowContext;
 
 /**
@@ -94,7 +93,8 @@ class AutoStepExecutor
             $result = $this->registry->execute($step, $ctx);
 
             // Create execution record
-            $execution = DynaflowStepExecution::create([
+            $stepExecutionModel = dynaflowStepExecutionModel();
+            $execution          = $stepExecutionModel::create([
                 'dynaflow_instance_id' => $instance->id,
                 'dynaflow_step_id'     => $step->id,
                 'executed_by_type'     => $user->getMorphClass(),

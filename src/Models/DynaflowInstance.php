@@ -68,7 +68,7 @@ class DynaflowInstance extends Model
 
     public function executions(): HasMany
     {
-        return $this->hasMany(DynaflowStepExecution::class)->orderBy('executed_at');
+        return $this->hasMany(dynaflowStepExecutionModel())->orderBy('executed_at');
     }
 
     public function dynaflowData(): HasOne

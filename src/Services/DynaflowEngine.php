@@ -18,7 +18,6 @@ use RSE\DynaFlow\Exceptions\StepActivationLoopException;
 use RSE\DynaFlow\Models\Dynaflow;
 use RSE\DynaFlow\Models\DynaflowInstance;
 use RSE\DynaFlow\Models\DynaflowStep;
-use RSE\DynaFlow\Models\DynaflowStepExecution;
 use RSE\DynaFlow\Notifications\DynaflowStepNotification;
 use RSE\DynaFlow\Support\DynaflowContext;
 
@@ -218,7 +217,8 @@ class DynaflowEngine
             }
 
             // Create execution record
-            $execution = DynaflowStepExecution::create([
+            $stepExecutionModel = dynaflowStepExecutionModel();
+            $execution = $stepExecutionModel::create([
                 'dynaflow_instance_id' => $instance->id,
                 'dynaflow_step_id'     => $finalStep->id,
                 'executed_by_type'     => $user->getMorphClass(),
@@ -333,7 +333,8 @@ class DynaflowEngine
                 }
 
                 // Create execution record
-                $execution = DynaflowStepExecution::create([
+                $stepExecutionModel = dynaflowStepExecutionModel();
+                $execution = $stepExecutionModel::create([
                     'dynaflow_instance_id' => $instance->id,
                     'dynaflow_step_id'     => $step->id,
                     'executed_by_type'     => $user->getMorphClass(),
@@ -476,7 +477,8 @@ class DynaflowEngine
                 }
 
                 // Create execution record
-                $execution = DynaflowStepExecution::create([
+                $stepExecutionModel = dynaflowStepExecutionModel();
+                $execution = $stepExecutionModel::create([
                     'dynaflow_instance_id' => $instance->id,
                     'dynaflow_step_id'     => $step->id,
                     'executed_by_type'     => $user->getMorphClass(),
@@ -568,10 +570,12 @@ class DynaflowEngine
             'from'        => $sourceStep?->key,
             'to'          => $targetStep->key,
             'decision'    => $decision,
-            'user_id'     => $user->getKey(),
+            'user_id'     => $user?->getKey(),
         ]);
 
-        if (! $this->validator->canUserExecuteStep($sourceStep, $user)) {
+        // A null user is a pre-authorized external actor (e.g. public token approval);
+        // authorization was already enforced by the caller via the token.
+        if ($user !== null && ! $this->validator->canUserExecuteStep($sourceStep, $user)) {
             $this->logger->debug('Authorization failed', ['step_key' => $sourceStep?->key, 'user_id' => $user->getKey()]);
             throw new Exception('User not authorized to execute this step');
         }
@@ -610,11 +614,12 @@ class DynaflowEngine
             $durationSeconds = $this->calculateDuration($instance, $ctx->sourceStep);
 
             // Create execution record
-            $execution = DynaflowStepExecution::create([
+            $stepExecutionModel = dynaflowStepExecutionModel();
+            $execution = $stepExecutionModel::create([
                 'dynaflow_instance_id' => $instance->id,
                 'dynaflow_step_id'     => $ctx->sourceStep->id,
-                'executed_by_type'     => $ctx->user->getMorphClass(),
-                'executed_by_id'       => $ctx->user->getKey(),
+                'executed_by_type'     => $ctx->user?->getMorphClass(),
+                'executed_by_id'       => $ctx->user?->getKey(),
                 'decision'             => $ctx->decision,
                 'note'                 => $ctx->notes,
                 'duration'             => (int) ($durationSeconds / 60), // Convert to minutes for storage
@@ -689,7 +694,8 @@ class DynaflowEngine
             default => 1,
         };
 
-        $approvals = DynaflowStepExecution::where('dynaflow_instance_id', $instance->id)
+        $stepExecutionModel = dynaflowStepExecutionModel();
+        $approvals = $stepExecutionModel::where('dynaflow_instance_id', $instance->id)
             ->where('dynaflow_step_id', $sourceStep->id)
             ->whereIn('decision', ['approved', 'auto_approved'])
             ->count();
@@ -717,7 +723,7 @@ class DynaflowEngine
         $this->logger->debug('Cancellation requested', [
             'instance_id' => $instance->id,
             'decision'    => $decision,
-            'user_id'     => $user->getKey(),
+            'user_id'     => $user?->getKey(),
         ]);
 
         $sourceStep = $instance->currentStep;
@@ -739,11 +745,12 @@ class DynaflowEngine
 
             // Create execution record for audit (only if there's a source step)
             if ($ctx->sourceStep) {
-                $execution = DynaflowStepExecution::create([
+                $stepExecutionModel = dynaflowStepExecutionModel();
+                $execution = $stepExecutionModel::create([
                     'dynaflow_instance_id' => $instance->id,
                     'dynaflow_step_id'     => $ctx->sourceStep->id,
-                    'executed_by_type'     => $ctx->user->getMorphClass(),
-                    'executed_by_id'       => $ctx->user->getKey(),
+                    'executed_by_type'     => $ctx->user?->getMorphClass(),
+                    'executed_by_id'       => $ctx->user?->getKey(),
                     'decision'             => $ctx->decision,
                     'note'                 => $ctx->notes,
                     'duration'             => (int) ($durationSeconds / 60),
@@ -855,7 +862,8 @@ class DynaflowEngine
             'to_key'      => $nextStep->key,
         ]);
 
-        DynaflowStepExecution::create([
+        $stepExecutionModel = dynaflowStepExecutionModel();
+        $stepExecutionModel::create([
             'dynaflow_instance_id' => $instance->id,
             'dynaflow_step_id'     => $skippedStep->id,
             'executed_by_type'     => $user->getMorphClass(),
