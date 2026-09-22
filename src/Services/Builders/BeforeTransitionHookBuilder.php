@@ -25,27 +25,9 @@ class BeforeTransitionHookBuilder
         ?string $action = null
     ) {
         $this->manager        = $manager;
+        $this->stepIdentifier = $stepIdentifier;
         $this->topic          = $topic;
         $this->action         = $action;
-
-        // Prefix with action if scoped
-        if ($this->action !== null) {
-            $this->stepIdentifier = $this->prefixSteps($stepIdentifier);
-        } else {
-            $this->stepIdentifier = $stepIdentifier;
-        }
-    }
-
-    /**
-     * Prefix step identifiers with action for scoped hooks.
-     */
-    protected function prefixSteps(string|array $steps): string|array
-    {
-        if (is_array($steps)) {
-            return array_map(fn ($step) => $this->action . ':' . $step, $steps);
-        }
-
-        return $this->action . ':' . $steps;
     }
 
     /**
@@ -55,6 +37,6 @@ class BeforeTransitionHookBuilder
      */
     public function execute(Closure $callback): void
     {
-        $this->manager->pushBeforeTransitionToHook($this->stepIdentifier, $callback);
+        $this->manager->pushBeforeTransitionToHook($this->stepIdentifier, $callback, $this->topic, $this->action);
     }
 }

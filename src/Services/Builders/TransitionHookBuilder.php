@@ -23,7 +23,6 @@ class TransitionHookBuilder
 
     public function __construct(
         DynaflowHookManager $manager,
-        string|array $stepIdentifier,
         ?string $topic = null,
         ?string $action = null
     ) {
@@ -40,12 +39,7 @@ class TransitionHookBuilder
      */
     public function from(string|array $stepIdentifier): static
     {
-        // Prefix with action if scoped
-        if ($this->action !== null) {
-            $this->from = $this->prefixSteps($stepIdentifier);
-        } else {
-            $this->from = $stepIdentifier;
-        }
+        $this->from = $stepIdentifier;
 
         return $this;
     }
@@ -58,26 +52,9 @@ class TransitionHookBuilder
      */
     public function to(string|array $stepIdentifier): static
     {
-        // Prefix with action if scoped
-        if ($this->action !== null) {
-            $this->to = $this->prefixSteps($stepIdentifier);
-        } else {
-            $this->to = $stepIdentifier;
-        }
+        $this->to = $stepIdentifier;
 
         return $this;
-    }
-
-    /**
-     * Prefix step identifiers with action for scoped hooks.
-     */
-    protected function prefixSteps(string|array $steps): string|array
-    {
-        if (is_array($steps)) {
-            return array_map(fn ($step) => $this->action . ':' . $step, $steps);
-        }
-
-        return $this->action . ':' . $steps;
     }
 
     /**
@@ -105,6 +82,6 @@ class TransitionHookBuilder
             );
         }
 
-        $this->manager->pushTransitionHook($this->from, $this->to, $callback);
+        $this->manager->pushTransitionHook($this->from, $this->to, $callback, $this->topic, $this->action);
     }
 }

@@ -278,8 +278,7 @@ use RSE\DynaFlow\Facades\Dynaflow;
 
 // Before step execution (can block by returning false)
 Dynaflow::builder()
-    ->whenTransitioning()
-    ->to('manager_review')
+    ->beforeTransitionTo('manager_review')
     ->execute(function (DynaflowContext $ctx) {
         if ($ctx->user->on_leave) {
             return false;  // Block execution
@@ -289,8 +288,7 @@ Dynaflow::builder()
 
 // After step execution
 Dynaflow::builder()
-    ->whenTransitioning()
-    ->to('manager_review')
+    ->afterTransitionTo('manager_review')
     ->execute(function (DynaflowContext $ctx) {
         // Log, notify, or perform side effects
         Log::info('Step executed', [
@@ -317,6 +315,15 @@ Dynaflow::builder()
             return true;  // Allow transition
         }
         return false;  // Block transition
+    });
+
+// Scoped: only runs for this workflow ('*' allowed for topic or action).
+// Unscoped hooks (Dynaflow::builder()) run for every workflow.
+Dynaflow::forWorkflow(Post::class, '*')
+    ->whenTransitioning()
+    ->between('review', 'approval')
+    ->execute(function (DynaflowContext $ctx) {
+        // Runs only for Post workflows, any action
     });
 
 // Wildcard patterns supported

@@ -157,40 +157,78 @@ class DynaflowHookManager
     /**
      * @internal Use the builder API: Dynaflow::builder()->beforeTransitionTo(...)
      */
-    public function pushBeforeTransitionToHook(string|array $stepIdentifier, Closure $callback): void
+    public function pushBeforeTransitionToHook(string|array $stepIdentifier, Closure $callback, ?string $topic = null, ?string $action = null): void
     {
-        $identifiers = is_array($stepIdentifier) ? $stepIdentifier : [$stepIdentifier];
-
-        foreach ($identifiers as $identifier) {
-            $this->beforeTransitionToHooks[$identifier][] = $callback;
+        foreach ((array) $stepIdentifier as $identifier) {
+            $this->beforeTransitionToHooks[] = [
+                'topic'    => $topic ?? '*',
+                'action'   => $action ?? '*',
+                'step'     => (string) $identifier,
+                'callback' => $callback,
+            ];
         }
     }
 
     /**
      * @internal Use the builder API: Dynaflow::builder()->afterTransitionTo(...)
      */
-    public function pushAfterTransitionToHook(string|array $stepIdentifier, Closure $callback): void
+    public function pushAfterTransitionToHook(string|array $stepIdentifier, Closure $callback, ?string $topic = null, ?string $action = null): void
     {
-        $identifiers = is_array($stepIdentifier) ? $stepIdentifier : [$stepIdentifier];
-
-        foreach ($identifiers as $identifier) {
-            $this->afterTransitionToHooks[$identifier][] = $callback;
+        foreach ((array) $stepIdentifier as $identifier) {
+            $this->afterTransitionToHooks[] = [
+                'topic'    => $topic ?? '*',
+                'action'   => $action ?? '*',
+                'step'     => (string) $identifier,
+                'callback' => $callback,
+            ];
         }
     }
 
     /**
      * @internal Use the builder API: Dynaflow::builder()->transition()->from(...)->to(...)
      */
-    public function pushTransitionHook(string|array $from, string|array $to, Closure $callback): void
+    public function pushTransitionHook(string|array $from, string|array $to, Closure $callback, ?string $topic = null, ?string $action = null): void
     {
-        $froms = is_array($from) ? $from : [$from];
-        $tos   = is_array($to) ? $to : [$to];
-
-        foreach ($froms as $fromStep) {
-            foreach ($tos as $toStep) {
-                $this->transitionHooks[$fromStep . '::' . $toStep][] = $callback;
+        foreach ((array) $from as $fromStep) {
+            foreach ((array) $to as $toStep) {
+                $this->transitionHooks[] = [
+                    'topic'    => $topic ?? '*',
+                    'action'   => $action ?? '*',
+                    'from'     => (string) $fromStep,
+                    'to'       => (string) $toStep,
+                    'callback' => $callback,
+                ];
             }
         }
+    }
+
+    /**
+     * @param  array{topic: string, action: string}  $hook
+     */
+    protected function hookScopeMatches(array $hook, DynaflowStep $step): bool
+    {
+        return in_array($hook['topic'], ['*', $step->dynaflow->topic], true)
+            && in_array($hook['action'], ['*', $step->dynaflow->action], true);
+    }
+
+    /**
+     * Identifier can be '*', the step id, its key, or "action:key".
+     */
+    protected function stepIdentifierMatches(string $identifier, DynaflowStep $step): bool
+    {
+        return in_array($identifier, ['*', (string) $step->id, $step->key, $step->dynaflow->action . ':' . $step->key], true);
+    }
+
+    /**
+     * @param  array<int, array{topic: string, action: string, step: string, callback: Closure}>  $hooks
+     * @return array<int, Closure>
+     */
+    protected function stepHooksFor(array $hooks, DynaflowStep $step): array
+    {
+        return collect($hooks)
+            ->filter(fn (array $hook) => $this->hookScopeMatches($hook, $step) && $this->stepIdentifierMatches($hook['step'], $step))
+            ->pluck('callback')
+            ->all();
     }
 
     /**
@@ -538,12 +576,7 @@ class DynaflowHookManager
     {
         $step = $ctx->targetStep;
 
-        $hooks = array_merge(
-            $this->beforeTransitionToHooks['*'] ?? [],
-            $this->beforeTransitionToHooks[$step->id] ?? [],
-            $this->beforeTransitionToHooks[$step->key] ?? [],
-            $this->beforeTransitionToHooks[$step->dynaflow->action . ':' . $step->key] ?? [],
-        );
+        $hooks = $this->stepHooksFor($this->beforeTransitionToHooks, $step);
 
         $available = $this->buildContextParameters($ctx);
 
@@ -575,12 +608,7 @@ class DynaflowHookManager
     {
         $step = $ctx->targetStep;
 
-        $hooks = array_merge(
-            $this->afterTransitionToHooks['*'] ?? [],
-            $this->afterTransitionToHooks[$step->id] ?? [],
-            $this->afterTransitionToHooks[$step->key] ?? [],
-            $this->afterTransitionToHooks[$step->dynaflow->action . ':' . $step->key] ?? [],
-        );
+        $hooks = $this->stepHooksFor($this->afterTransitionToHooks, $step);
 
         $available = $this->buildContextParameters($ctx);
 
@@ -607,47 +635,32 @@ class DynaflowHookManager
         $from = $ctx->sourceStep;
         $to   = $ctx->targetStep;
 
-        $fromLongKey = $from->dynaflow->action . ':' . $from->key;
-        $toLongKey   = $to->dynaflow->action . ':' . $to->key;
+        $hooks = collect($this->transitionHooks)
+            ->filter(fn (array $hook) => $this->hookScopeMatches($hook, $to)
+                && $this->stepIdentifierMatches($hook['from'], $from)
+                && $this->stepIdentifierMatches($hook['to'], $to))
+            ->pluck('callback');
 
-        $keys = [
-            '*::*',
-            '*::' . $to->id,
-            '*::' . $to->key,
-            '*::' . $toLongKey,
-            $from->id . '::*',
-            $from->key . '::*',
-            $fromLongKey . '::*',
-            $from->id . '::' . $to->id,
-            $from->key . '::' . $to->key,
-            $fromLongKey . '::' . $to->key,
-            $from->key . '::' . $toLongKey,
-            $fromLongKey . '::' . $toLongKey,
-        ];
+        if ($hooks->isEmpty()) {
+            return true;
+        }
+
+        $this->logger->debug('Hook firing: onTransition', [
+            'from'  => $from->key,
+            'to'    => $to->key,
+            'count' => $hooks->count(),
+        ]);
 
         $available = $this->buildContextParameters($ctx);
 
-        foreach ($keys as $key) {
-            if (! isset($this->transitionHooks[$key])) {
-                continue;
-            }
+        foreach ($hooks as $hook) {
+            if ($this->invoker->invoke($hook, $available) === false) {
+                $this->logger->debug('Hook result: onTransition — blocked', [
+                    'from' => $from->key,
+                    'to'   => $to->key,
+                ]);
 
-            $this->logger->debug('Hook firing: onTransition', [
-                'from'  => $from->key,
-                'to'    => $to->key,
-                'count' => count($this->transitionHooks[$key]),
-            ]);
-
-            foreach ($this->transitionHooks[$key] as $hook) {
-                $result = $this->invoker->invoke($hook, $available);
-                if ($result === false) {
-                    $this->logger->debug('Hook result: onTransition — blocked', [
-                        'from' => $from->key,
-                        'to'   => $to->key,
-                    ]);
-
-                    return false;
-                }
+                return false;
             }
         }
 
