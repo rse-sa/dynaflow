@@ -207,7 +207,6 @@ Use `{{placeholder}}` in action configs:
 | `{{previous.*}}` | `{{previous.decision}}`, `{{previous.note}}`: the step execution record just written |
 | `{{date:format}}` | `{{date:Y-m-d}}` |
 | `{{config:key}}` | `{{config:app.name}}` |
-| `{{env:KEY}}` | `{{env:APP_URL}}` |
 
 Nested access: `{{model.department.manager.email}}`
 

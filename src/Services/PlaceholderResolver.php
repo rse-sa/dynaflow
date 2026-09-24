@@ -20,7 +20,6 @@ use RSE\DynaFlow\Support\DynaflowContext;
  * - {{workflow.*}}        - Dynaflow definition attributes
  * - {{previous.*}}        - Previous step execution data
  * - {{previous.decision}} - Last decision made
- * - {{env:*}}             - Environment variables
  * - {{config:*}}          - Laravel config values
  * - {{date:format}}       - Current date (e.g., {{date:Y-m-d H:i}})
  *
@@ -96,12 +95,6 @@ class PlaceholderResolver
             $key = substr($placeholder, 7);
 
             return (string) config($key, '');
-        }
-
-        if (str_starts_with($placeholder, 'env:')) {
-            $key = substr($placeholder, 4);
-
-            return (string) env($key, '');
         }
 
         // Parse namespace.path format

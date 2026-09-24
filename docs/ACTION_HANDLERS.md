@@ -420,11 +420,10 @@ All action configs support `{{placeholder}}` syntax.
 | `{{instance.*}}` | Workflow instance | `{{instance.id}}`, `{{instance.status}}` |
 | `{{workflow.*}}` | Workflow definition | `{{workflow.name}}`, `{{workflow.action}}` |
 | `{{step.*}}` | Current step | `{{step.name}}`, `{{step.key}}` |
-| `{{context.*}}` | `{{context.reason}}` | The `context` array passed to `transitionTo()` (or its `variables` key, when present) |
+| `{{context.*}}` | The `context` array passed to `transitionTo()` (its `variables` key, when present) | `{{context.reason}}` |
 | `{{previous.*}}` | Previous step execution record | `{{previous.decision}}` |
 | `{{date:format}}` | Current date | `{{date:Y-m-d}}`, `{{date:H:i:s}}` |
 | `{{config:key}}` | Config values | `{{config:app.name}}` |
-| `{{env:KEY}}` | Environment variables | `{{env:APP_URL}}` |
 
 ### Nested Access
 
