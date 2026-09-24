@@ -40,10 +40,12 @@ Dynaflow::builder()
 ```
 
 **Available params by hook:**
-- whenCompleted/whenCancelled/beforeTransitionTo/afterTransitionTo/transition: `ctx`, `context`, `instance`, `sourceStep`, `targetStep`, `step`, `decision`, `user`, `execution`, `notes`, `model`, `data`, `workflow`
+- whenCompleted/whenCancelled/beforeTransitionTo/afterTransitionTo/transition: `ctx`, `context`, `instance`, `sourceStep`, `targetStep`, `step`, `decision`, `user`, `execution`, `notes`, `model`, `data`, `workflow`, `metadata`
 - beforeTriggering / beforeStarting: `workflow`, `model`, `data`, `user`
 - afterTriggering / whenStarted: `workflow`, `instance`, `model`, `user`
 - whenStepActivated: `instance`, `step`, `workflow`, `user`, `model`
+- authorizeStepUsing / resolveAssigneesUsing: `step`, `user`, `instance`, `workflow`, `model`
+- resolveExceptionUsing: `workflow`, `user`
 
 ## Hook Types
 
@@ -218,13 +220,35 @@ Dynaflow::builder()
     ->execute(fn($ctx) => ...);
 ```
 
+## Resolver Hooks
+
+These return a value instead of reacting to an event. Scope them with `forWorkflow()` like other hooks.
+
+```php
+// Who may act on a step. Return true/false, or null to fall back to the step's assignees.
+Dynaflow::builder()->authorizeStepUsing()
+    ->execute(fn ($step, $user, $instance) => $user->hasRole('admin') ? true : null);
+
+// Whether this user bypasses the workflow. Return true/false, or null for the default check.
+Dynaflow::builder()->resolveExceptionUsing()
+    ->execute(fn ($workflow, $user) => $user->is_super_admin ? true : null);
+
+// Assignees for a step. Return an array of user IDs. Replaces the step's DB assignees.
+Dynaflow::builder()->resolveAssigneesUsing()
+    ->execute(fn ($step, $instance) => [$instance->model->department->manager_id]);
+```
+
+Authorization order: per-workflow `authorizeStepUsing` → global `authorizeStepUsing` → assignees (resolver result, else DB rows). An empty assignee list lets any user act on the step.
+
 ## Hook Execution Order
 
-1. Before Trigger
-2. Before Step
-3. Transition
-4. After Step
-5. Completion/Cancellation
+Trigger: `beforeTriggering` (return false to abort) → instance created → `afterTriggering` → `whenStepActivated` for the first step.
+
+Transition (`transitionTo`): `beforeTransitionTo` (return false to abort) → `transition` (return false to abort) → execution record written, instance moved → then:
+- target step is final: `whenCompleted` (`afterTransitionTo` does not run)
+- otherwise: `afterTransitionTo` → `whenStepActivated` for the target step
+
+Cancel (`cancelWorkflow`): `whenCancelled`.
 
 Within each type:
 1. `*::*` (global)

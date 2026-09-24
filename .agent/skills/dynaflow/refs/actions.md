@@ -6,7 +6,9 @@
 - `approval` (default), `form`, `review`, `multi_choice`
 
 **Stateless** (auto-execute):
-- `action`, `notification`, `http`, `script`, `decision`, `timer`, `delay`, `parallel`, `join`, `sub_workflow`, `conditional`
+- `action`, `notification`, `http`, `script`, `decision`, `timer`, `parallel`, `join`, `sub_workflow`, `conditional`
+
+`type` and `action_handler` are separate: `delay` is a handler key, not a step type (use e.g. `type => 'timer'`, `action_handler => 'delay'`).
 
 ## Built-in Handlers
 
@@ -17,14 +19,14 @@
 'action_config' => [
     'to' => '{{model.user.email}}',
     'subject' => 'Workflow Update',
-    'body' => 'Hello {{model.user.name}}, request {{context.decision}}.',
+    'body' => 'Hello {{model.user.name}}, request {{previous.decision}}.',
     'cc' => ['manager@example.com'],
     'bcc' => ['audit@example.com'],
-    'from_name' => '{{config:app.name}}',
-    'from_email' => 'noreply@example.com',
-    'reply_to' => '{{user.email}}',
+    'template' => null, // optional Mailable class name; used instead of subject/body
 ]
 ```
+
+Sender comes from the app's mail config; there are no from/reply-to keys.
 
 ### HTTP
 
@@ -39,13 +41,10 @@
     'body' => [
         'event' => 'workflow_completed',
         'instance_id' => '{{instance.id}}',
-        'decision' => '{{context.decision}}',
+        'decision' => '{{previous.decision}}',
     ],
     'timeout' => 30,
-    'retry' => [
-        'times' => 3,
-        'delay' => 1000,
-    ],
+    'retries' => 3, // fixed 100ms between tries
 ]
 ```
 
@@ -55,7 +54,8 @@
 // Duration
 'action_handler' => 'delay',
 'action_config' => [
-    'duration' => '2 hours',  // minutes, hours, days
+    'duration' => 2,        // integer
+    'unit' => 'hours',      // seconds, minutes (default), hours, days, weeks
 ]
 
 // Until specific time
@@ -75,34 +75,22 @@
             'field' => 'model.amount',
             'operator' => '>',
             'value' => 10000,
-            'route' => 'director_approval',
+            'route_to' => 'director_approval',
         ],
         [
             'field' => 'model.is_urgent',
             'operator' => '==',
             'value' => true,
-            'route' => 'fast_track',
+            'route_to' => 'fast_track',
         ],
     ],
     'default_route' => 'auto_approved',
 ]
 ```
 
-**Operators**: `==`, `!=`, `>`, `<`, `>=`, `<=`, `contains`, `starts_with`, `ends_with`, `in`, `not_in`, `empty`, `not_empty`, `matches`
+Conditions are checked in order; the first match wins. There is no AND/OR nesting: each condition tests one field.
 
-**Complex (AND/OR)**:
-```php
-'conditions' => [
-    [
-        'logic' => 'and',
-        'conditions' => [
-            ['field' => 'model.amount', 'operator' => '>', 'value' => 10000],
-            ['field' => 'model.department', 'operator' => '==', 'value' => 'finance'],
-        ],
-        'route' => 'cfo_approval',
-    ],
-]
-```
+**Operators**: `==`, `===`, `!=`, `!==`, `>`, `<`, `>=`, `<=`, `contains`, `not_contains`, `starts_with`, `ends_with`, `matches`, `in`, `not_in`, `empty`, `not_empty`, `null`, `not_null`, `is_numeric`, `is_string`, `is_array`, `is_bool`
 
 ### Parallel (Fork)
 
@@ -215,8 +203,8 @@ Use `{{placeholder}}` in action configs:
 | `{{instance.*}}` | `{{instance.id}}`, `{{instance.status}}` |
 | `{{workflow.*}}` | `{{workflow.name}}` |
 | `{{step.*}}` | `{{step.name}}` |
-| `{{context.*}}` | `{{context.decision}}`, `{{context.notes}}` |
-| `{{previous.*}}` | `{{previous.response.id}}` |
+| `{{context.*}}` | `{{context.priority}}`: reads `$context['variables']` passed to `transitionTo()` |
+| `{{previous.*}}` | `{{previous.decision}}`, `{{previous.note}}`: the step execution record just written |
 | `{{date:format}}` | `{{date:Y-m-d}}` |
 | `{{config:key}}` | `{{config:app.name}}` |
 | `{{env:KEY}}` | `{{env:APP_URL}}` |
@@ -234,7 +222,7 @@ class SlackHandler implements ActionHandler
 {
     public function execute(DynaflowStep $step, DynaflowContext $ctx): ActionResult
     {
-        $config = $step->getActionConfig();
+        $config = $step->getActionConfigs();
         $resolver = app(PlaceholderResolver::class);
         
         $message = $resolver->resolve($config['message'], $ctx);
@@ -246,6 +234,9 @@ class SlackHandler implements ActionHandler
     public function getConfigSchema(): array { return ['type' => 'object']; }
     public function getLabel(): string { return 'Slack'; }
     public function getDescription(): string { return 'Send to Slack'; }
+    public function getCategory(): string { return 'notification'; }
+    public function getIcon(): string { return 'slack'; }
+    public function getOutputSchema(): array { return ['sent' => 'boolean']; }
 }
 
 Dynaflow::registerAction('slack', SlackHandler::class);
@@ -313,7 +304,7 @@ $routeStep = DynaflowStep::create([
     'action_handler' => 'conditional',
     'action_config' => [
         'conditions' => [
-            ['field' => 'data.amount', 'operator' => '>', 'value' => 10000, 'route' => 'director'],
+            ['field' => 'data.amount', 'operator' => '>', 'value' => 10000, 'route_to' => 'director'],
         ],
         'default_route' => 'manager',
     ],
@@ -331,8 +322,8 @@ $notifyStep = DynaflowStep::create([
     'action_handler' => 'email',
     'action_config' => [
         'to' => '{{model.requester.email}}',
-        'subject' => 'Request {{context.decision}}',
-        'body' => 'Your request was {{context.decision}}.',
+        'subject' => 'Request {{previous.decision}}',
+        'body' => 'Your request was {{previous.decision}}.',
     ],
     'order' => 3,
     'is_final' => true,

@@ -5,7 +5,7 @@ description: Reference for rse-sa/dynaflow, the headless Laravel engine for mult
 
 # DynaFlow - Dynamic Workflow Management
 
-**Package**: `rse-sa/dynaflow` (headless: no UI, routes, or controllers; the app builds its own). **Requires**: Laravel >= 10.
+**Package**: `rse-sa/dynaflow` (headless: no admin UI, routes, or controllers; the app builds its own. It ships only an email notification view and a `<x-dynaflow-steps>` step-diagram Blade component). **Requires**: Laravel >= 10.
 
 DynaFlow adds multi-step approval workflows to any Eloquent model operation (create, update, delete, or custom actions). Workflows are action-agnostic and polymorphic; behavior is defined through hooks, whose callback parameters resolve by type hint, name, or position. Exception users can bypass (skip or auto-complete) workflows.
 
@@ -37,6 +37,7 @@ DynaflowStepExecution - Step execution audit
 DynaflowData - Pending changes storage
 DynaflowStepAssignee - User/role assignments
 DynaflowException - Bypass exceptions
+DynaflowParallelExecution - Parallel fork/join tracking
 ```
 
 ## Basic Integration
@@ -78,8 +79,12 @@ All hooks receive `DynaflowContext` with:
 - `model()`: Get model being worked on
 - `pendingData()`: Get pending changes
 - `workflowStatus()`: Get workflow status
-- `duration()`: Execution duration (seconds)
+- `duration()`: Execution duration in minutes (from the execution record)
 - `isBypassed()`: Check if bypassed
+- `get($key, $default)`: Read a key from `data`
+- `isTransition()`, `isCompleted()`: What kind of event this is
+- `topic()`, `action()`: The workflow's topic and action
+- `meta($key = null)`: Instance metadata
 
 ## Selective Documentation Loading
 
@@ -99,7 +104,7 @@ Use `DynaflowStatus` enum cases instead of hardcoded strings:
 - Check status: `$instance->isClosed()` — workflow finished (any outcome)
 - Check status: `$instance->isApproved()` — successful completion
 - Check status: `$instance->isRejected()` — rejected
-- Check status: `$instance->isTerminated()` — cancelled OR rejected
+- Check status: `$instance->isTerminated()` — cancelled OR rejected OR auto-rejected
 - `whenCompleted` runs for ALL final steps — check `$ctx->instance->status` inside hook
 - `whenCancelled` only runs when `cancelWorkflow()` is explicitly called
 
@@ -142,8 +147,10 @@ Use `resolveWorkflowUsing()` to pick different Dynaflows for same topic/action b
 
 **DynaflowEngine**:
 - `transitionTo($instance, $targetStep, $user, $decision, $notes, $context)` - Advance workflow
-- `cancelWorkflow($instance, $user, $decision, $notes)` - Cancel/reject workflow
-- `canUserExecuteStep($step, $user)` - Check authorization
+- `cancelWorkflow($instance, $user, $decision, $notes, $context)` - Cancel/reject workflow (`$context['status']` sets the final status)
+
+**DynaflowValidator** (`app(DynaflowValidator::class)`):
+- `canUserExecuteStep($step, $user, $instance = null)` - Check authorization
 
 **Facades/Manager**:
 - `Dynaflow::builder()` - Get hook builder instance
@@ -164,6 +171,9 @@ Use `resolveWorkflowUsing()` to pick different Dynaflows for same topic/action b
 - `Dynaflow::registerAction($name, $handler)` - Register action handler
 - `Dynaflow::registerScript($name, $callback)` - Register script
 - `Dynaflow::registerAIResolver($name, $resolver)` - Register AI resolver
+- `Dynaflow::willBypass($topic, $action, $user)` - Check if this user would bypass the workflow
+
+Old code may use the deprecated flat facade API (`onComplete`, `onCancel`, `beforeTrigger`, `afterTrigger`, `onStepActivated`, `exceptionUsing`, ...). It still works; write new code with `Dynaflow::builder()`.
 
 ## Behavior Notes
 

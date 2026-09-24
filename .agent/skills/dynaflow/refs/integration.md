@@ -131,60 +131,72 @@ Decision is freeform string - use any value:
 
 ## Workflow Lifecycle
 
+What the engine writes at each stage (for reading and querying; don't create these rows yourself):
+
 ### 1. Triggered
 ```php
 $instance = DynaflowInstance::create([
     'dynaflow_id' => $workflow->id,
-    'model_type' => Post::class,
-    'model_id' => $post->id,
-    'triggered_by_type' => User::class,
-    'triggered_by_id' => auth()->id(),
-    'status' => 'pending',
-    'current_step_id' => null,
+    'model_type' => $post->getMorphClass(),
+    'model_id' => $post->getKey(),
+    'status' => DynaflowStatus::PENDING->value,
+    'triggered_by_type' => $user->getMorphClass(),
+    'triggered_by_id' => $user->getKey(),
+    'current_step_id' => $firstStep->id,
+    'step_started_at' => now(),
 ]);
 
 DynaflowData::create([
-    'instance_id' => $instance->id,
-    'data' => $validated,
+    'dynaflow_instance_id' => $instance->id,
+    'data' => $data,
+    'applied' => false,
 ]);
 ```
 
-### 2. Step Approved
+### 2. Step Transition (`transitionTo`)
 ```php
-// Creates execution record
+// Execution record for the step that was acted on
 DynaflowStepExecution::create([
-    'instance_id' => $instance->id,
-    'step_id' => $step->id,
-    'executed_by_id' => $user->id,
-    'decision' => 'approved',
-    'duration' => 45,
+    'dynaflow_instance_id' => $instance->id,
+    'dynaflow_step_id' => $sourceStep->id,
+    'executed_by_type' => $user->getMorphClass(),
+    'executed_by_id' => $user->getKey(),
+    'decision' => $decision,
+    'note' => $notes,
+    'duration' => $minutes, // stored in minutes
+    'execution_started_at' => $instance->step_started_at,
+    'executed_at' => now(),
 ]);
 
-// Updates instance
-$instance->update(['current_step_id' => null]);
+// Instance moves to the target step
+$instance->update([
+    'current_step_id' => $targetStep->id,
+    'step_started_at' => now(),
+]);
 ```
 
 ### 3. Final Step
 ```php
-// Instance marked complete
+// Status comes from the final step's workflow_status (e.g. approved, rejected)
 $instance->update([
-    'status' => 'completed',
+    'status' => $targetStep->workflow_status,
     'completed_at' => now(),
 ]);
+$instance->dynaflowData?->update(['applied' => true]);
 
-// Completion hook runs
+// whenCompleted hooks run; your hook applies the data, e.g.:
 $post->update($instance->dynaflowData->data);
 ```
 
-### 4. Rejected
+### 4. Cancelled (`cancelWorkflow`)
 ```php
-// Instance cancelled
+// Status comes from $context['status'], else the decision string
 $instance->update([
-    'status' => 'cancelled',
-    'completed_at' => now(),
+    'status' => $context['status'] ?? $decision,
+    'cancelled_at' => now(),
 ]);
 
-// Cancellation hook runs
+// whenCancelled hooks run
 ```
 
 ## Finding Next Steps

@@ -112,23 +112,17 @@ if ($step->shouldAutoReject($hoursSinceLastAction)) {
 }
 ```
 
-### Command
-
-Schedule in `app/Console/Kernel.php`:
-```php
-$schedule->command('dynaflow:process-expired-steps')
-         ->hourly()
-         ->withoutOverlapping();
-```
+The package ships no scheduled command for these limits; nothing auto-rejects or auto-accepts on its own. To enforce them, run your own scheduled job that calls `shouldAutoReject()` / `shouldAutoAccept()` on each pending instance's current step and then `transitionTo()` / `cancelWorkflow()`.
 
 ### Email Notifications
+
+Sent to the step's assignees (`DynaflowStepAssignee`) through Laravel notifications when the matching flag is on (`notify_on_approve`, `notify_on_reject`, `notify_on_edit_request`).
 
 ```php
 $step = DynaflowStep::create([
     'metadata' => [
         'notify_on_approve' => true,
         'notify_on_reject' => true,
-        'notification_emails' => ['manager@example.com'],
         'notification_subject' => [
             'en' => 'Step {decision}: {step_name}',
         ],
@@ -141,7 +135,7 @@ $step = DynaflowStep::create([
 
 Notification placeholders use `{placeholder}`:
 - `{step_name}`, `{decision}`, `{topic}`, `{action}`, `{workflow_name}`
-- `{user_name}`, `{user_email}`, `{note}`, `{duration}`, `{executed_at}`
+- `{user_name}`, `{user_email}`, `{note}`, `{duration}` (minutes), `{duration_hours}`, `{executed_at}`
 - `{model_type}`, `{model_id}`
 
 ## Bypass Modes
@@ -217,18 +211,6 @@ Dynaflow::builder()
     ->execute(function ($step, $user, $instance) {
         return $user->hasRole('admin');
     });
-```
-
-## Change Tracking
-
-```php
-$changes = $post->getChangesSummary();
-// [
-//     'title' => ['old' => 'Original', 'new' => 'Updated', 'changed' => true],
-//     ...
-// ]
-
-$changedFields = $post->getChangedFields();
 ```
 
 ## Querying Workflows
