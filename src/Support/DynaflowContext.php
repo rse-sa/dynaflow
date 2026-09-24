@@ -98,7 +98,7 @@ class DynaflowContext
     }
 
     /**
-     * Get transition duration in seconds
+     * Get transition duration in minutes (as stored on the execution record)
      */
     public function duration(): ?int
     {

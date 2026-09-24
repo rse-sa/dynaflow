@@ -12,14 +12,15 @@ use RSE\DynaFlow\Support\DynaflowContext;
  *
  * Available placeholders:
  * - {{model.*}}           - Model attributes (e.g., {{model.title}}, {{model.owner.name}})
- * - {{context.*}}         - Workflow context data stored via Set Variable
+ * - {{context.*}}         - The `context` array passed to transitionTo() (its `variables` key, when set)
+ * - {{data.*}}            - Pending data from DynaflowData
  * - {{instance.*}}        - DynaflowInstance attributes
- * - {{instance.data.*}}   - Pending data from DynaflowData
  * - {{step.*}}            - Current/target step attributes
  * - {{user.*}}            - Executing user attributes
+ * - {{workflow.*}}        - Dynaflow definition attributes
  * - {{previous.*}}        - Previous step execution data
  * - {{previous.decision}} - Last decision made
- * - {{env.*}}             - Environment variables
+ * - {{env:*}}             - Environment variables
  * - {{config:*}}          - Laravel config values
  * - {{date:format}}       - Current date (e.g., {{date:Y-m-d H:i}})
  *
@@ -120,7 +121,7 @@ class PlaceholderResolver
     {
         $source = match ($namespace) {
             'model'    => $ctx->model(),
-            'context'  => $ctx->get('variables', []),
+            'context'  => $ctx->get('variables', $ctx->data),
             'instance' => $ctx->instance,
             'step'     => $ctx->targetStep,
             'user'     => $ctx->user,
