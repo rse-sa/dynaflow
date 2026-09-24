@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use InvalidArgumentException;
 use RSE\DynaFlow\Concerns\HasRegisteredQueryScopes;
 use RSE\DynaFlow\Database\Factories\DynaflowStepFactory;
 use Spatie\Translatable\HasTranslations;
@@ -31,7 +32,7 @@ class DynaflowStep extends Model
     /**
      * Stateless step types that auto-execute
      */
-    public const STATELESS_TYPES = ['action', 'notification', 'http', 'script', 'decision', 'timer', 'parallel', 'join', 'sub_workflow', 'conditional'];
+    public const STATELESS_TYPES = ['action', 'notification', 'http', 'script', 'decision', 'timer', 'delay', 'parallel', 'join', 'sub_workflow', 'conditional'];
 
     protected $fillable = [
         'dynaflow_id',
@@ -61,6 +62,40 @@ class DynaflowStep extends Model
     ];
 
     public array $translatable = ['name', 'description'];
+
+    /**
+     * With `dynaflow.step_types.strict` on, reject unknown types. Otherwise an
+     * unknown type behaves like a human step (plugin types rely on that), and
+     * a typo such as a stateless type the package doesn't know just waits forever.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $step): void {
+            if (! config('dynaflow.step_types.strict', false) || $step->type === null) {
+                return;
+            }
+
+            if (! in_array($step->type, [...static::statefulTypes(), ...static::statelessTypes()], true)) {
+                throw new InvalidArgumentException("Unknown dynaflow step type [{$step->type}] on step [{$step->key}].");
+            }
+        });
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function statefulTypes(): array
+    {
+        return [...self::STATEFUL_TYPES, ...config('dynaflow.step_types.stateful', [])];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function statelessTypes(): array
+    {
+        return [...self::STATELESS_TYPES, ...config('dynaflow.step_types.stateless', [])];
+    }
 
     public function dynaflow(): BelongsTo
     {
@@ -159,7 +194,7 @@ class DynaflowStep extends Model
      */
     public function isAutoExecutable(): bool
     {
-        return in_array($this->type, self::STATELESS_TYPES, true);
+        return in_array($this->type, static::statelessTypes(), true);
     }
 
     /**
@@ -167,7 +202,7 @@ class DynaflowStep extends Model
      */
     public function isStateful(): bool
     {
-        return in_array($this->type, self::STATEFUL_TYPES, true);
+        return in_array($this->type, static::statefulTypes(), true);
     }
 
     /**
@@ -208,7 +243,7 @@ class DynaflowStep extends Model
      */
     public function getActionHandler(): ?string
     {
-        return $this->action_handler ?? $this->type;
+        return $this->action_handler ?? ($this->type === 'timer' ? 'delay' : $this->type);
     }
 
     /**

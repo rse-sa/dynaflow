@@ -16,27 +16,27 @@ return [
         'step_execution' => \RSE\DynaFlow\Models\DynaflowStepExecution::class,
         'parallel_execution' => \RSE\DynaFlow\Models\DynaflowParallelExecution::class,
         'step_assignee' => \RSE\DynaFlow\Models\DynaflowStepAssignee::class,
+        'step_instance' => \RSE\DynaFlow\Models\DynaflowStepInstance::class,
     ],
 
     /*
     |--------------------------------------------------------------------------
-    | Route Prefix
+    | Custom Step Types
     |--------------------------------------------------------------------------
     |
-    | The prefix to use for all Dynaflow routes (e.g., /workflows/*).
+    | Extra step types on top of the built-in ones. Stateful types wait for a
+    | human decision; stateless types auto-execute through the action handler
+    | named by the step's `action_handler` (or its type).
+    |
+    | With `strict` on, saving a step whose type is in neither list throws.
+    | Off by default: unknown types then behave like human (stateful) steps.
     |
     */
-    'route_prefix' => env('WORKFLOW_ROUTE_PREFIX', 'workflows'),
-
-    /*
-    |--------------------------------------------------------------------------
-    | Middleware
-    |--------------------------------------------------------------------------
-    |
-    | The middleware stack to apply to Dynaflow routes.
-    |
-    */
-    'middleware' => ['web', 'auth'],
+    'step_types' => [
+        'strict'    => env('DYNAFLOW_STRICT_STEP_TYPES', false),
+        'stateful'  => [],
+        'stateless' => [],
+    ],
 
     /*
     |--------------------------------------------------------------------------
