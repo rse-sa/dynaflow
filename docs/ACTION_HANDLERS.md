@@ -56,7 +56,7 @@ $notifyStep = DynaflowStep::create([
     'action_config' => [
         'to' => '{{model.user.email}}',
         'subject' => 'Your request was processed',
-        'body' => 'Hello {{model.user.name}}, your request has been {{context.decision}}.',
+        'body' => 'Hello {{model.user.name}}, your request has been processed.',
     ],
     'order' => 2,
     'is_final' => true,
@@ -92,24 +92,21 @@ Send emails with full placeholder support.
 'action_config' => [
     'to' => '{{model.user.email}}',
     'subject' => 'Workflow Update: {{workflow.name}}',
-    'body' => 'Hello {{model.user.name}},\n\nYour request "{{data.title}}" has been {{context.decision}}.\n\nRegards,\n{{config:app.name}}',
+    'body' => 'Hello {{model.user.name}},\n\nYour request "{{data.title}}" has been processed.\n\nRegards,\n{{config:app.name}}',
     'cc' => ['manager@example.com'],
     'bcc' => ['audit@example.com'],
-    'from_name' => '{{config:app.name}}',
-    'from_email' => 'noreply@example.com',
-    'reply_to' => '{{user.email}}',
 ]
 ```
 
 **All Fields:**
-- `to` (required) - Recipient email
+- `to` (required) - Recipient email, or array of recipients (also accepts a comma-separated string)
 - `subject` (required) - Email subject
 - `body` (required) - Email body (plain text or HTML)
 - `cc` - Array of CC recipients
 - `bcc` - Array of BCC recipients
-- `from_name` - Sender name
-- `from_email` - Sender email
-- `reply_to` - Reply-to address
+- `template` - Optional Mailable class name; when set, the class is instantiated as `new $template($ctx, $config)` instead of using `subject`/`body`
+
+There is no `from_name`, `from_email`, or `reply_to` config key; `EmailActionHandler` does not read these. Sender address comes from your app's default mail configuration.
 
 ### HTTP Handler
 
@@ -129,37 +126,29 @@ Make HTTP requests to external services with retry support.
         'instance_id' => '{{instance.id}}',
         'model_type' => '{{instance.model_type}}',
         'model_id' => '{{instance.model_id}}',
-        'decision' => '{{context.decision}}',
         'user_id' => '{{user.id}}',
     ],
     'timeout' => 30,
-    'retry' => [
-        'times' => 3,
-        'delay' => 1000,  // milliseconds
-    ],
+    'retries' => 3,
 ]
 ```
 
 **All Fields:**
 - `url` (required) - Request URL
-- `method` - HTTP method (GET, POST, PUT, PATCH, DELETE). Default: POST
+- `method` - HTTP method (GET, POST, PUT, PATCH, DELETE). Default: GET
 - `headers` - Request headers
-- `body` - Request body (for POST/PUT/PATCH)
-- `query` - Query parameters (for GET)
+- `body` - Request body/params (passed to the client for all methods, including GET, so it also works as query params there)
 - `timeout` - Timeout in seconds. Default: 30
-- `retry.times` - Number of retries. Default: 0
-- `retry.delay` - Delay between retries in ms. Default: 1000
-- `auth.type` - Authentication type (basic, bearer)
-- `auth.credentials` - Auth credentials
+- `retries` - Number of retry attempts on failure, with a fixed 100ms delay between attempts. Default: 0
+- `auth.type` - Authentication type (`bearer`, `basic`, `digest`)
+- `auth.token` - Bearer token (for `auth.type = bearer`)
+- `auth.username` / `auth.password` - Credentials (for `auth.type = basic` or `digest`)
+- `on_failure` - Behavior on non-2xx response: `fail` (default), `continue` (return success with `success: false` in data), or `route` (route to `failure_route`)
+- `failure_route` - Step key to route to when `on_failure = route`
 
 **Response Handling:**
 
-The handler stores the response in `ActionResult.data`:
-
-```php
-// Access in subsequent steps via {{previous.response.*}}
-'body' => 'External ID: {{previous.response.id}}'
-```
+The handler returns the response in `ActionResult.data` (`status`, `body`, `headers`). This is recorded on the `DynaflowStepExecution.note` column as JSON, but `{{previous.*}}` placeholders resolve against the execution model's own attributes (e.g. `{{previous.decision}}`), not into that JSON. There is no `{{previous.response.*}}` placeholder.
 
 ### Delay Handler
 
@@ -169,7 +158,8 @@ Pause workflow execution for a specified duration.
 // Wait for a duration
 'action_handler' => 'delay',
 'action_config' => [
-    'duration' => '2 hours',  // Supports: minutes, hours, days
+    'duration' => 2,
+    'unit' => 'hours',  // seconds, minutes, hours, days, weeks (default: minutes)
 ]
 
 // Wait until specific time
@@ -186,8 +176,9 @@ Pause workflow execution for a specified duration.
 ```
 
 **Fields:**
-- `duration` - Human-readable duration ("30 minutes", "2 hours", "1 day")
-- `until` - Specific datetime to resume
+- `duration` - Integer amount, combined with `unit`
+- `unit` - `seconds`, `minutes`, `hours`, `days`, or `weeks`. Default: `minutes`
+- `until` - Specific datetime to resume (overrides `duration`/`unit`)
 
 ### Conditional Handler
 
@@ -201,19 +192,19 @@ Route workflow based on expression conditions.
             'field' => 'model.amount',
             'operator' => '>',
             'value' => 10000,
-            'route' => 'director_approval',
+            'route_to' => 'director_approval',
         ],
         [
             'field' => 'model.amount',
             'operator' => '>',
             'value' => 1000,
-            'route' => 'manager_approval',
+            'route_to' => 'manager_approval',
         ],
         [
             'field' => 'model.is_urgent',
             'operator' => '==',
             'value' => true,
-            'route' => 'fast_track',
+            'route_to' => 'fast_track',
         ],
     ],
     'default_route' => 'auto_approved',
@@ -239,7 +230,7 @@ Route workflow based on expression conditions.
             ['field' => 'model.amount', 'operator' => '>', 'value' => 10000],
             ['field' => 'model.department', 'operator' => '==', 'value' => 'finance'],
         ],
-        'route' => 'cfo_approval',
+        'route_to' => 'cfo_approval',
     ],
     [
         'logic' => 'or',
@@ -247,7 +238,7 @@ Route workflow based on expression conditions.
             ['field' => 'model.is_urgent', 'operator' => '==', 'value' => true],
             ['field' => 'model.priority', 'operator' => '==', 'value' => 'high'],
         ],
-        'route' => 'fast_track',
+        'route_to' => 'fast_track',
     ],
 ]
 ```
@@ -381,8 +372,8 @@ Multi-mode routing: expression, script, or AI.
 'action_config' => [
     'mode' => 'expression',
     'conditions' => [
-        ['field' => 'model.type', 'operator' => '==', 'value' => 'legal', 'route' => 'legal_team'],
-        ['field' => 'model.type', 'operator' => '==', 'value' => 'finance', 'route' => 'finance_team'],
+        ['field' => 'model.type', 'operator' => '==', 'value' => 'legal', 'route_to' => 'legal_team'],
+        ['field' => 'model.type', 'operator' => '==', 'value' => 'finance', 'route_to' => 'finance_team'],
     ],
     'default_route' => 'general_review',
 ]
@@ -429,8 +420,8 @@ All action configs support `{{placeholder}}` syntax.
 | `{{instance.*}}` | Workflow instance | `{{instance.id}}`, `{{instance.status}}` |
 | `{{workflow.*}}` | Workflow definition | `{{workflow.name}}`, `{{workflow.action}}` |
 | `{{step.*}}` | Current step | `{{step.name}}`, `{{step.key}}` |
-| `{{context.*}}` | Execution context | `{{context.decision}}`, `{{context.notes}}` |
-| `{{previous.*}}` | Previous step result | `{{previous.response.id}}` |
+| `{{context.*}}` | `{{context.reason}}` | The `context` array passed to `transitionTo()` (or its `variables` key, when present) |
+| `{{previous.*}}` | Previous step execution record | `{{previous.decision}}` |
 | `{{date:format}}` | Current date | `{{date:Y-m-d}}`, `{{date:H:i:s}}` |
 | `{{config:key}}` | Config values | `{{config:app.name}}` |
 | `{{env:KEY}}` | Environment variables | `{{env:APP_URL}}` |
@@ -446,10 +437,10 @@ Access nested properties using dot notation:
 
 ### Default Values
 
-Placeholders return empty string if value is null. Handle in your templates:
+If a placeholder resolves to `null` (missing field, unset relation, etc.), it is left untouched in the output rather than replaced with an empty string. So `{{model.missing_field}}` in the output means the value could not be resolved:
 
 ```php
-'body' => 'Notes: {{context.notes}}' // Returns "Notes: " if no notes
+'body' => 'Notes: {{previous.note}}' // stays as "Notes: {{previous.note}}" if it can't be resolved
 ```
 
 ---
@@ -466,7 +457,7 @@ class SlackNotificationHandler implements ActionHandler
 {
     public function execute(DynaflowStep $step, DynaflowContext $ctx): ActionResult
     {
-        $config = $step->getActionConfig();
+        $config = $step->getActionConfigs();
         $resolver = app(PlaceholderResolver::class);
 
         $channel = $resolver->resolve($config['channel'] ?? '#general', $ctx);
@@ -519,7 +510,7 @@ Dynaflow::registerAction('slack', SlackNotificationHandler::class);
 
 ```php
 Dynaflow::registerAction('log-audit', function (DynaflowStep $step, DynaflowContext $ctx) {
-    $config = $step->getActionConfig();
+    $config = $step->getActionConfigs();
 
     Log::channel('audit')->info($config['message'], [
         'instance_id' => $ctx->instance->id,
@@ -613,8 +604,8 @@ $routeStep = DynaflowStep::create([
     'action_handler' => 'conditional',
     'action_config' => [
         'conditions' => [
-            ['field' => 'data.amount', 'operator' => '>', 'value' => 10000, 'route' => 'director_approval'],
-            ['field' => 'data.amount', 'operator' => '>', 'value' => 1000, 'route' => 'manager_approval'],
+            ['field' => 'data.amount', 'operator' => '>', 'value' => 10000, 'route_to' => 'director_approval'],
+            ['field' => 'data.amount', 'operator' => '>', 'value' => 1000, 'route_to' => 'manager_approval'],
         ],
         'default_route' => 'auto_approve',
     ],
@@ -661,8 +652,8 @@ $notifyStep = DynaflowStep::create([
     'action_handler' => 'email',
     'action_config' => [
         'to' => '{{model.requester.email}}',
-        'subject' => 'Purchase Request {{context.decision}}',
-        'body' => 'Your purchase request for ${{data.amount}} has been {{context.decision}}.',
+        'subject' => 'Purchase Request Update',
+        'body' => 'Your purchase request for ${{data.amount}} has been processed.',
     ],
     'order' => 3,
 ]);
@@ -701,5 +692,5 @@ $notifyStep->allowedTransitions()->attach($syncStep->id);
 ## Next Steps
 
 - [Hooks](HOOKS.md) - Hook registration and patterns
-- [Extras](EXTRAS.md) - Bypass modes, field filtering, drafts
+- [Extras](EXTRAS.md) - Bypass modes, field filtering, duration limits
 - [Integration](INTEGRATION.md) - Controller integration

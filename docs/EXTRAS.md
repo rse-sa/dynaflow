@@ -263,155 +263,9 @@ Dynaflow::builder()
 
 ## Draft Support
 
-Optional draft records for viewing and editing pending changes.
+Drafts were removed. There is no `HasDrafts` trait and no `draft` parameter on `processDynaflow()`, which accepts `topic`, `action`, `model`, `data`, `user`, `metadata`.
 
-### Setup
-
-Add columns to your table:
-
-```php
-Schema::table('posts', function (Blueprint $table) {
-    $table->boolean('is_draft')->default(false)->index();
-    $table->unsignedBigInteger('replaces_id')->nullable();
-});
-```
-
-Add trait to model:
-
-```php
-use RSE\DynaFlow\Traits\HasDrafts;
-
-class Post extends Model
-{
-    use HasDrafts;
-
-    protected $guarded = ['is_draft', 'replaces_id'];
-}
-```
-
-### Creating Drafts
-
-```php
-public function store(Request $request)
-{
-    $validated = $request->validate([...]);
-
-    // Create draft with relationships
-    $draft = Post::create([
-        'is_draft' => true,
-        'title' => $validated['title'],
-        'content' => $validated['content'],
-    ]);
-
-    $draft->tags()->sync($validated['tags']);
-
-    // Pass draft to workflow
-    $result = $this->processDynaflow(
-        topic: Post::class,
-        action: 'create',
-        model: null,
-        data: $validated,
-        draft: $draft
-    );
-
-    return $this->dynaflowResponse($result);
-}
-
-public function update(Request $request, Post $post)
-{
-    $validated = $request->validate([...]);
-
-    // Create draft that replaces original
-    $draft = Post::create([
-        'is_draft' => true,
-        'replaces_id' => $post->id,
-        ...$validated
-    ]);
-
-    $draft->tags()->sync($validated['tags']);
-
-    $result = $this->processDynaflow(
-        topic: Post::class,
-        action: 'update',
-        model: $post,
-        data: $validated,
-        draft: $draft
-    );
-
-    return $this->dynaflowResponse($result);
-}
-```
-
-### Handling Drafts in Hooks
-
-```php
-// CREATE - publish draft
-Dynaflow::builder()
-    ->forWorkflow(Post::class, 'create')
-    ->whenCompleted()
-    ->execute(function (DynaflowContext $ctx) {
-        $snapshot = $ctx->instance->dynaflowData->data;
-
-        if (isset($snapshot['draft_model_id'])) {
-            $draft = Post::withDrafts()->find($snapshot['draft_model_id']);
-            $draft->update(['is_draft' => false]);
-            $ctx->instance->update(['model_id' => $draft->id]);
-        } else {
-            $post = Post::create($snapshot['data']);
-            $ctx->instance->update(['model_id' => $post->id]);
-        }
-    });
-
-// UPDATE - merge draft into original
-Dynaflow::builder()
-    ->forWorkflow(Post::class, 'update')
-    ->whenCompleted()
-    ->execute(function (DynaflowContext $ctx) {
-        $snapshot = $ctx->instance->dynaflowData->data;
-
-        if (isset($snapshot['draft_model_id'])) {
-            $draft = Post::withDrafts()->find($snapshot['draft_model_id']);
-            $original = $ctx->model();
-
-            // Copy data
-            $original->update($draft->only(['title', 'content']));
-
-            // Sync relationships
-            $original->tags()->sync($draft->tags->pluck('id'));
-
-            // Delete draft
-            $draft->forceDelete();
-        } else {
-            $ctx->model()->update($snapshot['data']);
-        }
-    });
-
-// CANCEL - clean up draft (handles rejections, cancellations, etc.)
-Dynaflow::builder()
-    ->forWorkflow(Post::class, '*')
-    ->whenCancelled()
-    ->execute(function (DynaflowContext $ctx) {
-        $snapshot = $ctx->instance->dynaflowData->data;
-
-        if (isset($snapshot['draft_model_id'])) {
-            $draft = Post::withDrafts()->find($snapshot['draft_model_id']);
-            $draft?->forceDelete();
-        }
-});
-```
-
-### Displaying Drafts
-
-```php
-// Get draft for review
-$post = Post::find($id);
-$displayModel = $post->getDisplayInstance();  // Returns draft if pending, else original
-
-// Check if has pending changes
-if ($post->hasPendingDynaflow()) {
-    $changes = $post->getChangesSummary();
-}
-```
+Pending changes are available without a draft table via `pendingData()` on `DynaflowContext` and `getWithPendingChanges()` on `HasDynaflows`. See [Querying Workflows](#querying-workflows) below.
 
 ## Duration Limits & Notifications
 
@@ -448,49 +302,38 @@ if ($step->shouldAutoAccept($hoursSinceLastAction)) {
 }
 ```
 
-**Built-in Command:**
+#### Enforcing the limits
 
-The package includes a command to process expired steps. Add to `app/Console/Kernel.php`:
-
-```php
-protected function schedule(Schedule $schedule)
-{
-    $schedule->command('dynaflow:process-expired-steps')
-             ->hourly()
-             ->withoutOverlapping();
-}
-```
-
-Run manually:
-
-```bash
-php artisan dynaflow:process-expired-steps
-```
-
-**Custom Implementation:**
-
-You can also implement your own logic for duration limits:
+The package ships `dynaflow:process-expired-steps`, but does not schedule it. Schedule it in your app:
 
 ```php
-use RSE\DynaFlow\Enums\DynaflowStatus;
-
-// Custom command or job
-$pendingInstances = DynaflowInstance::pending()->get();
-
-foreach ($pendingInstances as $instance) {
-    $currentStep = $instance->currentStep;
-    $hoursSinceLastAction = /* calculate duration */;
-
-    if ($currentStep->shouldAutoReject($hoursSinceLastAction)) {
-        app(DynaflowEngine::class)->cancelWorkflow(
-            instance: $instance,
-            user: null, // System action
-            decision: DynaflowStatus::AUTO_REJECTED->value,
-            notes: 'Automatically rejected due to timeout'
-        );
-    }
-}
+// routes/console.php
+Schedule::command('dynaflow:process-expired-steps')->everyFifteenMinutes()->withoutOverlapping();
 ```
+
+Rules:
+
+- Time counts from the instance's `step_started_at`.
+- `max_duration_to_reject` cancels the workflow with decision and status `auto_rejected`. It wins when both limits have passed.
+- `max_duration_to_accept` transitions with decision `auto_approved` to the step key in `metadata.timeout_route`, or to the step's only allowed transition. When the route is ambiguous, the instance is skipped and a warning is logged.
+- Each instance is locked and re-checked before it is handled, so overlapping runs are safe. Use `--dry-run` to list what is due.
+- The actor recorded on the execution is the user who triggered the instance. Assignee authorization is skipped for this system action.
+
+Customize it from a service provider:
+
+```php
+use RSE\DynaFlow\Services\StepTimeoutProcessor;
+
+// Record a system user instead of the trigger user
+StepTimeoutProcessor::resolveActorUsing(fn (DynaflowInstance $instance, DynaflowStep $step) => User::find(1));
+
+// Or take over the handling completely (runs inside the locking transaction)
+StepTimeoutProcessor::handleUsing(function (DynaflowInstance $instance, DynaflowStep $step, string $outcome) {
+    // $outcome is 'reject' or 'accept'
+});
+```
+
+Listen to `RSE\DynaFlow\Events\StepExpired` to react (for example, send notifications). For multi-tenant apps, each instance is handled inside `JobTenantResolver::runInTenantContext($instance->tenantContext(), ...)`. You can also call `app(StepTimeoutProcessor::class)->process()` from your own job.
 
 ### Email Notifications
 
@@ -563,28 +406,6 @@ These placeholders use `{placeholder}` syntax for notification templates:
 - `{model_id}` - Model ID
 
 > **Note:** For action handler configs (email, http, etc.), use the `{{placeholder}}` syntax instead. See [Action Handlers](ACTION_HANDLERS.md#placeholder-system) for full documentation.
-
-## Change Tracking
-
-For models using drafts, track what changed:
-
-```php
-$post = Post::find($id);
-
-// Get all changes
-$changes = $post->getChangesSummary();
-// [
-//     'title' => [
-//         'old' => 'Original',
-//         'new' => 'Updated',
-//         'changed' => true
-//     ],
-//     ...
-// ]
-
-// Get only changed fields
-$changedFields = $post->getChangedFields();
-```
 
 ## Step Authorization
 
@@ -1012,10 +833,15 @@ return [
     'models' => [
         'instance' => \RSE\DynaFlow\Models\DynaflowInstance::class,
         'data' => \RSE\DynaFlow\Models\DynaflowData::class,
+        'step_execution' => \RSE\DynaFlow\Models\DynaflowStepExecution::class,
+        'parallel_execution' => \RSE\DynaFlow\Models\DynaflowParallelExecution::class,
+        'step_assignee' => \RSE\DynaFlow\Models\DynaflowStepAssignee::class,
+        'step_instance' => \RSE\DynaFlow\Models\DynaflowStepInstance::class,
     ],
 
-    'route_prefix'  => env('WORKFLOW_ROUTE_PREFIX', 'workflows'),
-    'middleware'     => ['web', 'auth'],
+    // Extra step types. With strict on, saving a step with an unknown type throws;
+    // otherwise unknown types behave like stateful (human) steps.
+    'step_types' => ['strict' => env('DYNAFLOW_STRICT_STEP_TYPES', false), 'stateful' => [], 'stateless' => []],
 
     // Debug logging
     'debug'          => env('DYNAFLOW_DEBUG', false),

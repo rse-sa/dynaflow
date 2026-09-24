@@ -268,4 +268,4 @@ When this user performs the action, the completion hook runs immediately (bypass
 
 - [Integration Guide](INTEGRATION.md) - Full controller integration and workflow execution
 - [Hooks](HOOKS.md) - Detailed hook registration patterns
-- [Extras](EXTRAS.md) - Field filtering, drafts, notifications, and more
+- [Extras](EXTRAS.md) - Field filtering, bypass modes, notifications, and more

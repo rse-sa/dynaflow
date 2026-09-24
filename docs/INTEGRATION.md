@@ -477,12 +477,13 @@ class WorkflowController extends Controller
 
 ## Workflow Lifecycle
 
+This walks through what the engine actually does internally (via `DynaflowEngine`), for reference. You normally only call `processDynaflow()`, `transitionTo()`, and `cancelWorkflow()`.
+
 ### 1. Workflow Triggered
 
-When `processDynaflow()` is called and a workflow should be triggered:
+When `processDynaflow()` is called and a workflow should be triggered, `DynaflowEngine::trigger()` creates the instance and its pending-data record:
 
 ```php
-// Instance created with status 'pending'
 $instance = DynaflowInstance::create([
     'dynaflow_id' => $workflow->id,
     'model_type' => Post::class,
@@ -490,88 +491,68 @@ $instance = DynaflowInstance::create([
     'triggered_by_type' => User::class,
     'triggered_by_id' => auth()->id(),
     'status' => 'pending',
-    'current_step_id' => null,  // No step executed yet
+    'current_step_id' => $workflow->steps->first()?->id,  // Instance starts on the first step
+    'step_started_at' => now(),
 ]);
 
-// Data stored separately
+// Pending changes stored separately
 DynaflowData::create([
-    'instance_id' => $instance->id,
+    'dynaflow_instance_id' => $instance->id,
     'data' => $validated,
 ]);
 ```
 
-### 2. First Step Approved
+### 2. Step Approved (Not Final)
+
+Call `transitionTo()`. The decision is a freeform string; there is no `DynaflowStepDecision` enum:
 
 ```php
-$engine->executeStep(
+$engine->transitionTo(
     instance: $instance,
-    step: $firstStep,
-    decision: DynaflowStepDecision::APPROVE,
-    user: $manager
+    targetStep: $nextStep,
+    user: $manager,
+    decision: 'approved',
+    notes: 'Approved'
 );
 
-// Creates execution record
-DynaflowStepExecution::create([
-    'instance_id' => $instance->id,
-    'step_id' => $firstStep->id,
-    'executed_by_type' => User::class,
-    'executed_by_id' => $manager->id,
-    'decision' => 'approve',
-    'note' => 'Approved',
-    'duration' => 45,  // minutes since last action
-]);
-
-// Updates instance
-$instance->update([
-    'current_step_id' => null,  // Ready for next step
-]);
+// Creates an execution record (columns: dynaflow_instance_id, dynaflow_step_id,
+// executed_by_type/id, decision, note, duration, execution_started_at, executed_at)
+// for the source step, then (since $nextStep is not final) sets current_step_id
+// to $nextStep, resets step_started_at and activates $nextStep.
 ```
 
 ### 3. Final Step Approved
 
 ```php
-$engine->executeStep(
+$engine->transitionTo(
     instance: $instance,
-    step: $finalStep,
-    decision: DynaflowStepDecision::APPROVE,
-    user: $director
+    targetStep: $finalStep,
+    user: $director,
+    decision: 'approved'
 );
 
-// Instance marked complete
-$instance->update([
-    'status' => 'completed',
-    'completed_at' => now(),
-]);
-
-// Completion hook runs
-$hook = Dynaflow::getCompleteHook($topic, $action);
-$hook($instance, $director);
-
-// Changes applied to model
-$post->update($instance->dynaflowData->data);
+// Because $finalStep->is_final is true, the engine calls completeWorkflow():
+// - status is set to $finalStep->workflow_status ?? decision
+// - completed_at is set
+// - whenCompleted hooks run with a DynaflowContext; apply pending changes there,
+//   e.g. $ctx->model()->update($ctx->pendingData())
 ```
 
-### 4. Step Rejected (Workflow Cancelled)
+### 4. Workflow Cancelled
+
+Use `cancelWorkflow()` directly. There is no `executeStep()` or per-decision "reject" path; a rejection is just cancellation with whatever decision string you choose:
 
 ```php
-$engine->executeStep(
+$engine->cancelWorkflow(
     instance: $instance,
-    step: $anyStep,
-    decision: DynaflowStepDecision::REJECT,
-    user: $reviewer
+    user: $reviewer,
+    decision: 'rejected',
+    notes: 'Missing budget approval'
 );
 
-// Instance marked cancelled
-$instance->update([
-    'status' => 'cancelled',
-    'completed_at' => now(),
-]);
-
-// Rejection hook runs
-$hook = Dynaflow::getRejectHook($topic, $action);
-$hook($instance, $reviewer, 'reject');
-
-// Pending changes discarded
+// - Creates a DynaflowStepExecution audit record
+// - Sets status to the decision value and sets cancelled_at
+// - whenCancelled hooks run with a DynaflowContext
 ```
 
 ## Step Transitions
@@ -660,4 +641,4 @@ Dynaflow::builder()
 ## Next Steps
 
 - [Hooks](HOOKS.md) - Hook registration and usage
-- [Extras](EXTRAS.md) - Field filtering, drafts, notifications
+- [Extras](EXTRAS.md) - Field filtering, bypass modes, notifications

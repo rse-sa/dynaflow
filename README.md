@@ -123,7 +123,7 @@ $step1->allowedTransitions()->attach($step2->id);
 
 **Stateful** (require human interaction): `approval`, `form`, `review`, `multi_choice`
 
-**Stateless** (auto-execute): `action`, `notification`, `http`, `script`, `decision`, `timer`, `parallel`, `join`, `sub_workflow`, `conditional`
+**Stateless** (auto-execute): `action`, `notification`, `http`, `script`, `decision`, `timer` / `delay`, `parallel`, `join`, `sub_workflow`, `conditional`
 
 ## Built-in Action Handlers
 
@@ -191,7 +191,7 @@ Custom models must extend their base counterparts. This allows IDE autocompletio
 - **[Integration](docs/INTEGRATION.md)** - Controller integration
 - **[Hooks](docs/HOOKS.md)** - Hook registration and patterns
 - **[Action Handlers](docs/ACTION_HANDLERS.md)** - Step types and auto-execution
-- **[Extras](docs/EXTRAS.md)** - Field filtering, drafts, bypass modes, debug logging
+- **[Extras](docs/EXTRAS.md)** - Field filtering, bypass modes, duration limits, debug logging
 
 ## Requirements
 
