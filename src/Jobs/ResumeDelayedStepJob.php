@@ -99,6 +99,11 @@ class ResumeDelayedStepJob implements ShouldQueue
         // Update to the next step
         $instance->update(['current_step_id' => $nextStep->id]);
 
+        $instance->closeOpenStepInstance();
+        if (! $nextStep->is_final) {
+            $instance->openStepInstance($nextStep);
+        }
+
         // If next step is also auto-executable, continue the chain
         if ($nextStep->isAutoExecutable()) {
             ExecuteAutoStepJob::dispatch($instance->fresh(), $nextStep, $this->user, $this->tenantContext)

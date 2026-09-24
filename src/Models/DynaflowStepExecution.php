@@ -16,9 +16,16 @@ class DynaflowStepExecution extends Model
     use HasFactory;
     use HasRegisteredQueryScopes;
 
+    /**
+     * Decision for the execution that closes a step whose work was moved to
+     * another step by a cross-version instance migration.
+     */
+    public const DECISION_MIGRATED = 'migrated';
+
     protected $fillable = [
         'dynaflow_instance_id',
         'dynaflow_step_id',
+        'carried_from_execution_id',
         'executed_by_type',
         'executed_by_id',
         'decision',
@@ -48,5 +55,22 @@ class DynaflowStepExecution extends Model
     public function executedBy(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    /**
+     * The original human act this row was carried forward from, if any.
+     */
+    public function carriedFrom(): BelongsTo
+    {
+        return $this->belongsTo(dynaflowStepExecutionModel(), 'carried_from_execution_id');
+    }
+
+    /**
+     * True for a copy of an older decision carried onto a new step, not a
+     * fresh act. Exclude these when counting real decisions.
+     */
+    public function isCarried(): bool
+    {
+        return $this->carried_from_execution_id !== null;
     }
 }

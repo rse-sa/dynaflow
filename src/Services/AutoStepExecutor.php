@@ -271,6 +271,11 @@ class AutoStepExecutor
                     'step_started_at' => now(),
                 ]);
 
+                $instance->closeOpenStepInstance();
+                if (! $errorStep->is_final) {
+                    $instance->openStepInstance($errorStep, $instance->step_started_at);
+                }
+
                 return ActionResult::routeTo($errorRoute, [
                     'original_error' => $result->getError(),
                 ]);
@@ -295,6 +300,11 @@ class AutoStepExecutor
             'current_step_id' => $nextStep->id,
             'step_started_at' => now(),
         ]);
+
+        $instance->closeOpenStepInstance();
+        if (! $nextStep->is_final) {
+            $instance->openStepInstance($nextStep, $instance->step_started_at);
+        }
 
         // Check if next step is final
         if ($nextStep->is_final) {
@@ -334,6 +344,8 @@ class AutoStepExecutor
             'status'       => $status,
             'completed_at' => now(),
         ]);
+
+        $instance->closeOpenStepInstance($instance->completed_at);
 
         // Mark data as applied
         $instance->dynaflowData?->update(['applied' => true]);

@@ -25,6 +25,7 @@ class DynaflowInstance extends Model
 
     protected $fillable = [
         'dynaflow_id',
+        'started_dynaflow_id',
         'model_type',
         'model_id',
         'status',
@@ -46,9 +47,34 @@ class DynaflowInstance extends Model
         'cancelled_at'    => 'datetime',
     ];
 
+    /**
+     * `started_dynaflow_id` is the definition the instance started on. It is
+     * set once and never changes, even when `dynaflow_id` is moved to a newer
+     * version. Repair scripts that really need to change it go through DB::table().
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $instance): void {
+            $instance->started_dynaflow_id ??= $instance->dynaflow_id;
+        });
+
+        static::updating(function (self $instance): void {
+            if ($instance->isDirty('started_dynaflow_id') && $instance->getOriginal('started_dynaflow_id') !== null) {
+                throw new \RuntimeException(
+                    'dynaflow_instances.started_dynaflow_id is immutable once set and cannot be updated.'
+                );
+            }
+        });
+    }
+
     public function dynaflow(): BelongsTo
     {
         return $this->belongsTo(Dynaflow::class);
+    }
+
+    public function startedDynaflow(): BelongsTo
+    {
+        return $this->belongsTo(Dynaflow::class, 'started_dynaflow_id');
     }
 
     public function model(): MorphTo
@@ -69,6 +95,36 @@ class DynaflowInstance extends Model
     public function executions(): HasMany
     {
         return $this->hasMany(dynaflowStepExecutionModel())->orderBy('executed_at');
+    }
+
+    public function stepInstances(): HasMany
+    {
+        return $this->hasMany(dynaflowStepInstanceModel(), 'dynaflow_instance_id');
+    }
+
+    /**
+     * Record that the instance now sits on $step. Called by the engine on
+     * every move it makes; code that moves `current_step_id` by hand should
+     * call it too (or write its own row, e.g. with `migrated_from_step_instance_id`).
+     */
+    public function openStepInstance(DynaflowStep $step, mixed $startedAt = null): DynaflowStepInstance
+    {
+        return $this->stepInstances()->create([
+            'dynaflow_step_id' => $step->id,
+            'started_at'       => $startedAt ?? now(),
+        ]);
+    }
+
+    /**
+     * Close the current open step row, if any.
+     */
+    public function closeOpenStepInstance(mixed $closedAt = null): void
+    {
+        $this->stepInstances()
+            ->whereNull('closed_at')
+            ->latest('started_at')
+            ->first()
+            ?->update(['closed_at' => $closedAt ?? now()]);
     }
 
     public function dynaflowData(): HasOne

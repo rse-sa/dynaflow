@@ -28,7 +28,7 @@ class DynaflowStepAssignee extends Model
 
     public function dynaflowInstance(): BelongsTo
     {
-        return $this->belongsTo(DynaflowInstance::class);
+        return $this->belongsTo(dynaflowInstanceModel(), 'dynaflow_instance_id');
     }
 
     public function assignable(): MorphTo

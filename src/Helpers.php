@@ -5,6 +5,7 @@ use RSE\DynaFlow\Models\DynaflowInstance;
 use RSE\DynaFlow\Models\DynaflowParallelExecution;
 use RSE\DynaFlow\Models\DynaflowStepAssignee;
 use RSE\DynaFlow\Models\DynaflowStepExecution;
+use RSE\DynaFlow\Models\DynaflowStepInstance;
 
 if (! function_exists('dynaflowInstanceModel')) {
     /**
@@ -63,5 +64,17 @@ if (! function_exists('dynaflowStepAssigneeModel')) {
     function dynaflowStepAssigneeModel(): string
     {
         return config('dynaflow.models.step_assignee', DynaflowStepAssignee::class);
+    }
+}
+
+if (! function_exists('dynaflowStepInstanceModel')) {
+    /**
+     * Get the configured DynaflowStepInstance model class.
+     *
+     * @return class-string<DynaflowStepInstance>
+     */
+    function dynaflowStepInstanceModel(): string
+    {
+        return config('dynaflow.models.step_instance', DynaflowStepInstance::class);
     }
 }

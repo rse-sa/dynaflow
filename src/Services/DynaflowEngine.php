@@ -18,6 +18,7 @@ use RSE\DynaFlow\Exceptions\StepActivationLoopException;
 use RSE\DynaFlow\Models\Dynaflow;
 use RSE\DynaFlow\Models\DynaflowInstance;
 use RSE\DynaFlow\Models\DynaflowStep;
+use RSE\DynaFlow\Models\DynaflowStepExecution;
 use RSE\DynaFlow\Notifications\DynaflowStepNotification;
 use RSE\DynaFlow\Support\DynaflowContext;
 
@@ -141,6 +142,8 @@ class DynaflowEngine
             $firstStep = $workflow->steps->first();
 
             if ($firstStep) {
+                $instance->openStepInstance($firstStep, $instance->step_started_at);
+
                 $this->logger->debug('Step activated', ['instance_id' => $instance->id, 'step_key' => $firstStep->key]);
                 $this->activateStep($instance, $firstStep, $user);
             }
@@ -165,8 +168,9 @@ class DynaflowEngine
         return DB::transaction(function () use ($workflow, $model, $data, $user, $metadata) {
             // Cancel duplicates
             if ($model && $model->exists) {
-                $this->validator->getActiveDuplicateInstance($workflow, $model)
-                    ?->update(['status' => DynaflowStatus::CANCELLED->value, 'cancelled_at' => now()]);
+                $duplicate = $this->validator->getActiveDuplicateInstance($workflow, $model);
+                $duplicate?->update(['status' => DynaflowStatus::CANCELLED->value, 'cancelled_at' => now()]);
+                $duplicate?->closeOpenStepInstance();
             }
 
             // Get final step
@@ -197,6 +201,8 @@ class DynaflowEngine
             ]);
 
             event(new DynaflowStarted($instance));
+
+            $instance->openStepInstance($finalStep, $instance->step_started_at);
 
             // Create context for final step
             $ctx = new DynaflowContext(
@@ -267,8 +273,9 @@ class DynaflowEngine
 
             // Cancel duplicates
             if ($model && $model->exists) {
-                $this->validator->getActiveDuplicateInstance($workflow, $model)
-                    ?->update(['status' => DynaflowStatus::CANCELLED->value, 'cancelled_at' => now()]);
+                $duplicate = $this->validator->getActiveDuplicateInstance($workflow, $model);
+                $duplicate?->update(['status' => DynaflowStatus::CANCELLED->value, 'cancelled_at' => now()]);
+                $duplicate?->closeOpenStepInstance();
             }
 
             // Build linear path
@@ -301,6 +308,9 @@ class DynaflowEngine
             ]);
 
             event(new DynaflowStarted($instance));
+
+            // bypass keeps current_step_id on the first step; completeWorkflow() closes this row
+            $instance->openStepInstance($firstStep, $instance->step_started_at);
 
             // Execute each step with hooks
             $previousStep  = null;
@@ -419,8 +429,9 @@ class DynaflowEngine
 
             // Cancel duplicates
             if ($model && $model->exists) {
-                $this->validator->getActiveDuplicateInstance($workflow, $model)
-                    ?->update(['status' => DynaflowStatus::CANCELLED->value, 'cancelled_at' => now()]);
+                $duplicate = $this->validator->getActiveDuplicateInstance($workflow, $model);
+                $duplicate?->update(['status' => DynaflowStatus::CANCELLED->value, 'cancelled_at' => now()]);
+                $duplicate?->closeOpenStepInstance();
             }
 
             // Create instance
@@ -445,6 +456,9 @@ class DynaflowEngine
             ]);
 
             event(new DynaflowStarted($instance));
+
+            // bypass keeps current_step_id on the first step; completeWorkflow() closes this row
+            $instance->openStepInstance($steps[0], $instance->step_started_at);
 
             // Execute each custom step with hooks
             $previousStep  = null;
@@ -652,6 +666,12 @@ class DynaflowEngine
                 'step_started_at' => now(),
             ]);
 
+            // final steps get no row; completeWorkflow() ends the instance
+            $instance->closeOpenStepInstance();
+            if (! $targetStep->is_final) {
+                $instance->openStepInstance($targetStep, $instance->step_started_at);
+            }
+
             // Check if workflow should end
             if ($targetStep->is_final) {
                 $this->completeWorkflow($instance, $ctx);
@@ -670,6 +690,14 @@ class DynaflowEngine
 
             return $ctx;
         });
+    }
+
+    /**
+     * Whether the recorded decisions already satisfy the step's completion_policy.
+     */
+    public function isStepCompletionSatisfied(DynaflowStep $step, DynaflowInstance $instance): bool
+    {
+        return $this->stepCompletionSatisfied($step, $instance);
     }
 
     /**
@@ -766,6 +794,8 @@ class DynaflowEngine
                 'cancelled_at' => now(),
             ]);
 
+            $instance->closeOpenStepInstance($instance->cancelled_at);
+
             // Fire cancellation hooks
             $this->hookManager->runCancelHooks($ctx);
 
@@ -791,6 +821,8 @@ class DynaflowEngine
             'status'       => $status,
             'completed_at' => now(),
         ]);
+
+        $instance->closeOpenStepInstance($instance->completed_at);
 
         // Mark data as applied (before hooks so hooks can check this)
         $instance->dynaflowData?->update(['applied' => true]);
@@ -878,6 +910,11 @@ class DynaflowEngine
             'current_step_id' => $nextStep->id,
             'step_started_at' => now(),
         ]);
+
+        $instance->closeOpenStepInstance();
+        if (! $nextStep->is_final) {
+            $instance->openStepInstance($nextStep, $instance->step_started_at);
+        }
 
         // Reload before activating to clear any stale relationship cache.
         $instance = $instance->fresh();
@@ -1033,6 +1070,84 @@ class DynaflowEngine
 
         // Return the model (or result from hook)
         return $tempInstance->model ?? $model;
+    }
+
+    /**
+     * Advance past $sourceStep without recording a new execution, because
+     * decisions carried forward by a cross-version instance migration already
+     * satisfy it. Authorization and the execution record are skipped; the
+     * caller is responsible for having checked the carried decisions.
+     *
+     * Only a stateful target is allowed. A final target would complete the
+     * workflow, and a stateless one could auto-chain into completion, both as
+     * a side effect of a migration rather than a human decision.
+     *
+     * @throws Exception when the instance is not pending or not on $sourceStep,
+     *                   or $targetStep is final, auto-executable, or not a
+     *                   valid transition from $sourceStep.
+     */
+    public function advancePastCarriedStep(
+        DynaflowInstance $instance,
+        DynaflowStep $sourceStep,
+        DynaflowStep $targetStep,
+        mixed $attributedTo,
+        ?string $notes = null,
+    ): DynaflowContext {
+        if (! $instance->isPending()) {
+            throw new Exception('Dynaflow instance is not pending');
+        }
+
+        if ((int) $instance->current_step_id !== (int) $sourceStep->id) {
+            throw new Exception('Dynaflow instance is not on step (' . $sourceStep->key . ')');
+        }
+
+        if ($targetStep->is_final) {
+            throw new Exception('advancePastCarriedStep() refuses to advance into a final step (' . $targetStep->key . ')');
+        }
+
+        if ($targetStep->isAutoExecutable()) {
+            throw new Exception('advancePastCarriedStep() refuses to advance into an auto-executable step (' . $targetStep->key . ')');
+        }
+
+        if (! $sourceStep->canTransitionTo($targetStep)) {
+            throw new Exception('Invalid step transition (' . $sourceStep->key . ' -> ' . $targetStep->key . ')');
+        }
+
+        $ctx = new DynaflowContext(
+            instance: $instance,
+            targetStep: $targetStep,
+            decision: DynaflowStepExecution::DECISION_MIGRATED,
+            user: $attributedTo,
+            sourceStep: $sourceStep,
+            execution: null,
+            notes: $notes,
+            data: [],
+        );
+
+        return DB::transaction(function () use ($instance, $targetStep, $ctx) {
+            $instance->closeOpenStepInstance();
+
+            $instance->update([
+                'current_step_id' => $targetStep->id,
+                'step_started_at' => now(),
+            ]);
+
+            $instance->openStepInstance($targetStep, $instance->step_started_at);
+
+            $this->hookManager->runAfterTransitionToHooks($ctx);
+
+            $instance = $instance->fresh();
+
+            $this->logger->debug('Step activated (carried completion)', [
+                'instance_id' => $instance->id,
+                'step_key'    => $targetStep->key,
+            ]);
+            $this->activateStep($instance, $targetStep, $ctx->user, $ctx->decision);
+
+            event(new StepTransitioned($ctx));
+
+            return $ctx;
+        });
     }
 
     /**
