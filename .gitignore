@@ -8,6 +8,4 @@ composer.lock
 *.bak*
 *.tmp
 .*
-!/.agent/
-/.agent/*
-!/.agent/skills/
+/BACKUPS

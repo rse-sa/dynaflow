@@ -6,9 +6,9 @@
 - `approval` (default), `form`, `review`, `multi_choice`
 
 **Stateless** (auto-execute):
-- `action`, `notification`, `http`, `script`, `decision`, `timer`, `parallel`, `join`, `sub_workflow`, `conditional`
+- `action`, `notification`, `http`, `script`, `decision`, `timer`, `delay`, `parallel`, `join`, `sub_workflow`, `conditional`
 
-`type` and `action_handler` are separate: `delay` is a handler key, not a step type (use e.g. `type => 'timer'`, `action_handler => 'delay'`).
+`type` and `action_handler` are separate. Without `action_handler` the handler key is the type; `timer` and `delay` both resolve to the `delay` handler. Unknown types act like stateful steps, or throw on save when `dynaflow.step_types.strict` is on; add your own in `config('dynaflow.step_types')`.
 
 ## Built-in Handlers
 
@@ -203,7 +203,7 @@ Use `{{placeholder}}` in action configs:
 | `{{instance.*}}` | `{{instance.id}}`, `{{instance.status}}` |
 | `{{workflow.*}}` | `{{workflow.name}}` |
 | `{{step.*}}` | `{{step.name}}` |
-| `{{context.*}}` | `{{context.priority}}`: reads `$context['variables']` passed to `transitionTo()` |
+| `{{context.*}}` | `{{context.priority}}`: reads the `$context` array passed to `transitionTo()` (its `variables` key when present) |
 | `{{previous.*}}` | `{{previous.decision}}`, `{{previous.note}}`: the step execution record just written |
 | `{{date:format}}` | `{{date:Y-m-d}}` |
 | `{{config:key}}` | `{{config:app.name}}` |

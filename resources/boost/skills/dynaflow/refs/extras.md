@@ -103,16 +103,19 @@ $step = DynaflowStep::create([
     'metadata' => [
         'max_duration_to_reject' => 24,  // Hours
         'max_duration_to_accept' => 48,
+        'timeout_route' => 'director',   // optional accept target (step key)
     ],
 ]);
-
-// Check
-if ($step->shouldAutoReject($hoursSinceLastAction)) {
-    // Handle auto-rejection
-}
 ```
 
-The package ships no scheduled command for these limits; nothing auto-rejects or auto-accepts on its own. To enforce them, run your own scheduled job that calls `shouldAutoReject()` / `shouldAutoAccept()` on each pending instance's current step and then `transitionTo()` / `cancelWorkflow()`.
+Enforced by `dynaflow:process-expired-steps` (`--dry-run` supported). The package registers it but does not schedule it; the app must: `Schedule::command('dynaflow:process-expired-steps')->everyFifteenMinutes()->withoutOverlapping();`
+
+- Time counts from `step_started_at`. Reject wins when both limits have passed.
+- Reject: `cancelWorkflow()` with decision and status `auto_rejected`.
+- Accept: `transitionTo(..., authorize: false)` with decision `auto_approved` to `timeout_route`, or the only allowed transition. When it's ambiguous, the instance is skipped and a warning is logged.
+- Actor defaults to `triggeredBy`. Override: `StepTimeoutProcessor::resolveActorUsing(fn ($instance, $step) => $systemUser)`.
+- Full override: `StepTimeoutProcessor::handleUsing(fn ($instance, $step, string $outcome) => ...)` (`'reject'|'accept'`).
+- `RSE\DynaFlow\Events\StepExpired` fires before handling. Each instance is locked and re-checked, and runs in `JobTenantResolver` tenant context.
 
 ### Email Notifications
 
@@ -372,8 +375,8 @@ php artisan vendor:publish --tag=dynaflow-config
 Options:
 ```php
 return [
-    'route_prefix' => env('WORKFLOW_ROUTE_PREFIX', 'workflows'),
-    'middleware'    => ['web', 'auth'],
+    'models'        => [/* instance, data, step_execution, parallel_execution, step_assignee, step_instance */],
+    'step_types'    => ['strict' => false, 'stateful' => [], 'stateless' => []], // strict: unknown types throw on save
     'debug'         => env('DYNAFLOW_DEBUG', false),
     'log_channel'   => env('DYNAFLOW_LOG_CHANNEL', null),
 ];

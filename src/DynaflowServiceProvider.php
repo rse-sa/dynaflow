@@ -67,8 +67,6 @@ class DynaflowServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
-        // $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
-
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'dynaflow');
 
         Blade::component('dynaflow-steps', DynaflowSteps::class);
@@ -91,28 +89,6 @@ class DynaflowServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__ . '/../resources/views' => resource_path('views/vendor/dynaflow'),
             ], 'dynaflow-views');
-        }
-
-        // Symlink skills folder to .claude directory for AI agent access (non-production only)
-        if (! app()->isProduction() && is_dir(base_path('.claude'))) {
-            $skillsDir   = base_path('.claude/skills');
-            $symlinkPath = $skillsDir . '/dynaflow';
-            $targetPath  = __DIR__ . '/../.agent/skills/dynaflow';
-
-            if (! is_link($symlinkPath) && is_dir($targetPath)) {
-                @mkdir($skillsDir, 0755, true);
-                @symlink($targetPath, $symlinkPath);
-            }
-
-            // Symlink commands folder
-            $commandsDir        = base_path('.claude/commands');
-            $commandSymlinkPath = $commandsDir . '/dynaflow';
-            $commandTargetPath  = __DIR__ . '/../.agent/commands';
-
-            if (! is_link($commandSymlinkPath) && is_dir($commandTargetPath)) {
-                @mkdir($commandsDir, 0755, true);
-                @symlink($commandTargetPath, $commandSymlinkPath);
-            }
         }
     }
 

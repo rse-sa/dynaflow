@@ -14,7 +14,9 @@ DynaFlow adds multi-step approval workflows to any Eloquent model operation (cre
 - `approval`, `form`, `review`, `multi_choice`
 
 **Stateless** (auto-execute):
-- `action`, `notification`, `http`, `script`, `decision`, `timer`, `parallel`, `join`, `sub_workflow`, `conditional`
+- `action`, `notification`, `http`, `script`, `decision`, `timer`, `delay`, `parallel`, `join`, `sub_workflow`, `conditional`
+
+Any other `type` acts like a stateful step. With `dynaflow.step_types.strict` on, unknown types throw `InvalidArgumentException` on save; extra types go in `config('dynaflow.step_types')`.
 
 ### Built-in Features
 - Dynamic placeholders (`{{model.field}}`)
