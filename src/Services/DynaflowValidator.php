@@ -72,32 +72,64 @@ class DynaflowValidator
             }
         }
 
-        // 3. Check database assignees. When an $instance is passed, narrow the
-        // pool to rows valid for THAT instance (`scopeForInstance` — see
-        // {@see DynaflowStepAssignee}): dynamically-resolved rows tagged with
-        // this instance's id + classic static rows with a NULL instance id.
-        // Without this narrowing, the moment ONE instance's dynamic resolver
-        // writes an approver to `dynaflow_step_assignees`, that approver is
-        // silently authorized for every OTHER instance visiting the same step
-        // — cross-instance leak. When $instance is null the query stays
-        // unscoped, matching the pre-instance-scope behaviour every caller
-        // still on the 2-arg signature depends on.
-        if ($this->hookManager->hasAssigneeResolver()) {
-            $assignees = $this->hookManager->resolveAssignees($step, $user, $instance);
-        } else {
-            $query = $step->assignees();
+        // 3. Assignees, resolved live on every check so a changed approver
+        // takes effect immediately. Nobody assigned means nobody may act: the
+        // instance stays pending on this step until someone is.
+        $resolved = $this->hookManager->hasAssigneeResolver()
+            ? $this->hookManager->findAssignees($step, $user, $instance)
+            : null;
 
-            if ($instance !== null) {
-                $query->forInstance($instance->getKey());
-            }
-
-            $assignees = $query->pluck('assignable_id')->toArray();
+        if ($resolved !== null) {
+            return collect($resolved)->contains(fn ($assignee) => $this->isSameUser($assignee, $user));
         }
 
-        if (empty($assignees)) {
-            return true;
+        // 4. Stored assignees. With an $instance, only rows for that instance
+        // plus static rows (NULL instance id) count, so an approver resolved
+        // for one instance is never authorized on another.
+        $query = $step->assignees()
+            ->where('assignable_type', $user->getMorphClass())
+            ->where('assignable_id', $user->getKey());
+
+        if ($instance !== null) {
+            $query->forInstance($instance->getKey());
         }
 
-        return in_array($user->getKey(), $assignees);
+        return $query->exists();
+    }
+
+    /**
+     * Whether anyone is currently assigned to the step, resolved the same way
+     * as canUserExecuteStep() (resolvers get a null `$user` here).
+     */
+    public function hasAssignees(DynaflowStep $step, ?DynaflowInstance $instance = null): bool
+    {
+        $resolved = $this->hookManager->hasAssigneeResolver()
+            ? $this->hookManager->findAssignees($step, null, $instance)
+            : null;
+
+        if ($resolved !== null) {
+            return $resolved !== [];
+        }
+
+        $query = $step->assignees();
+
+        if ($instance !== null) {
+            $query->forInstance($instance->getKey());
+        }
+
+        return $query->exists();
+    }
+
+    /**
+     * Resolver results may be models or plain ids of the acting user's type.
+     */
+    protected function isSameUser(mixed $assignee, $user): bool
+    {
+        if ($assignee instanceof Model) {
+            return $assignee->getMorphClass() === $user->getMorphClass()
+                && (string) $assignee->getKey() === (string) $user->getKey();
+        }
+
+        return is_scalar($assignee) && (string) $assignee === (string) $user->getKey();
     }
 }

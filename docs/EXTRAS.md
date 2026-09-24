@@ -566,7 +566,7 @@ Dynaflow::builder()
 2. `Topic::*` (topic wildcard)
 3. `*::action` (action wildcard)
 4. `*::*` (global wildcard)
-5. Database assignees (lowest)
+5. Assignees: a `resolveAssigneesUsing` resolver (live), else stored `DynaflowStepAssignee` rows. No assignees means nobody can act (lowest)
 
 ### Hook Execution During Bypass
 
@@ -665,6 +665,8 @@ use RSE\DynaFlow\Events\DynaflowStarted;
 use RSE\DynaFlow\Events\StepTransitioned;
 use RSE\DynaFlow\Events\DynaflowCompleted;
 use RSE\DynaFlow\Events\DynaflowCancelled;
+use RSE\DynaFlow\Events\StepAwaitingAssignee;
+use RSE\DynaFlow\Events\StepExpired;
 
 Event::listen(DynaflowStarted::class, function ($event) {
     // Workflow started
@@ -690,7 +692,20 @@ Event::listen(DynaflowCancelled::class, function ($event) {
     $ctx = $event->context;
     $reason = $ctx->decision;
 });
+
+Event::listen(StepAwaitingAssignee::class, function ($event) {
+    // A human step activated with nobody assigned; the instance waits there
+    // until someone is. Alert an admin, escalate, or assign someone.
+    $instance = $event->instance;
+    $step = $event->step;
+});
+
+Event::listen(StepExpired::class, function ($event) {
+    // A step passed its time limit; $event->outcome is 'reject' or 'accept'
+});
 ```
+
+`app(DynaflowValidator::class)->hasAssignees($step, $instance)` runs the same check on demand, for example from a scheduled job that re-alerts on steps still waiting.
 
 ## Multiple Workflows per Model
 

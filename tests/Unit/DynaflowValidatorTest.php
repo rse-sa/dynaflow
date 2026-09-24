@@ -3,6 +3,7 @@
 namespace RSE\DynaFlow\Tests\Unit;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use RSE\DynaFlow\DynaflowHookManager;
 use RSE\DynaFlow\Models\Dynaflow;
 use RSE\DynaFlow\Models\DynaflowException;
 use RSE\DynaFlow\Models\DynaflowStep;
@@ -117,13 +118,56 @@ class DynaflowValidatorTest extends TestCase
         $this->assertFalse($result);
     }
 
-    public function test_anyone_can_execute_step_with_no_assignees()
+    public function test_nobody_can_execute_step_with_no_assignees()
     {
         $user = User::factory()->create();
         $step = DynaflowStep::factory()->create();
 
-        $result = $this->validator->canUserExecuteStep($step, $user);
+        $this->assertFalse($this->validator->canUserExecuteStep($step, $user));
+    }
 
-        $this->assertTrue($result);
+    public function test_assignee_of_another_type_with_the_same_id_is_not_the_user()
+    {
+        $user = User::factory()->create();
+        $step = DynaflowStep::factory()->create();
+
+        $step->assignees()->create([
+            'assignable_type' => 'group',
+            'assignable_id'   => $user->getKey(),
+        ]);
+
+        $this->assertFalse($this->validator->canUserExecuteStep($step, $user));
+    }
+
+    public function test_resolver_is_live_and_accepts_models_collections_and_ids()
+    {
+        $user    = User::factory()->create();
+        $step    = DynaflowStep::factory()->create();
+        $current = collect();
+
+        app(DynaflowHookManager::class)->resolveAssigneesUsing(fn () => $current);
+
+        $this->assertFalse($this->validator->canUserExecuteStep($step, $user));
+
+        $current->push($user);
+        $this->assertTrue($this->validator->canUserExecuteStep($step, $user));
+
+        app(DynaflowHookManager::class)->resolveAssigneesUsing(fn () => [$user->getKey()]);
+        $this->assertTrue($this->validator->canUserExecuteStep($step, $user));
+    }
+
+    public function test_falls_back_to_stored_assignees_when_no_resolver_answers()
+    {
+        $user = User::factory()->create();
+        $step = DynaflowStep::factory()->create();
+
+        app(DynaflowHookManager::class)->resolveAssigneesFor('SomeOtherTopic', '*', fn () => []);
+
+        $step->assignees()->create([
+            'assignable_type' => $user->getMorphClass(),
+            'assignable_id'   => $user->getKey(),
+        ]);
+
+        $this->assertTrue($this->validator->canUserExecuteStep($step, $user));
     }
 }

@@ -3,6 +3,7 @@
 namespace RSE\DynaFlow;
 
 use Closure;
+use Illuminate\Support\Collection;
 use RSE\DynaFlow\Contracts\ActionHandler;
 use RSE\DynaFlow\Models\Dynaflow;
 use RSE\DynaFlow\Models\DynaflowInstance;
@@ -708,6 +709,16 @@ class DynaflowHookManager
 
     public function resolveAssignees(DynaflowStep $step, $user, ?DynaflowInstance $instance = null): array
     {
+        return $this->findAssignees($step, $user, $instance) ?? [];
+    }
+
+    /**
+     * Like resolveAssignees(), but null when no resolver answered for this
+     * step's workflow, so callers can fall back to the stored assignees.
+     * Resolvers may return ids, models, a single model or a collection.
+     */
+    public function findAssignees(DynaflowStep $step, $user, ?DynaflowInstance $instance = null): ?array
+    {
         $step->loadMissing(['dynaflow', 'allowedTransitions']);
 
         $topic  = $step->dynaflow->topic;
@@ -728,7 +739,7 @@ class DynaflowHookManager
             $available
         );
 
-        return $result ?? [];
+        return $result === null ? null : Collection::wrap($result)->all();
     }
 
     public function hasAuthorizationResolver(): bool

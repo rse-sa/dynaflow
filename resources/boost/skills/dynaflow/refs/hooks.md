@@ -238,7 +238,7 @@ Dynaflow::builder()->resolveAssigneesUsing()
     ->execute(fn ($step, $instance) => [$instance->model->department->manager_id]);
 ```
 
-Authorization order: per-workflow `authorizeStepUsing` → global `authorizeStepUsing` → assignees (resolver result, else DB rows). An empty assignee list lets any user act on the step.
+Authorization order: per-workflow `authorizeStepUsing` → global `authorizeStepUsing` → assignees (resolver result, resolved live on every check; else DB rows matched by type and id). An empty assignee list means nobody can act: the instance stays pending until someone is assigned. Resolvers may return ids, models or a collection.
 
 ## Hook Execution Order
 

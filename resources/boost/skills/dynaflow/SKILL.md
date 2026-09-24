@@ -113,8 +113,20 @@ Use `DynaflowStatus` enum cases instead of hardcoded strings:
 **Simple approval workflow**:
 1. Create workflow for topic/action
 2. Create steps with transitions
-3. Assign users to steps
+3. Register a live assignee resolver (below), or store fixed `DynaflowStepAssignee` rows only for people who never change
 4. Register completion hook to apply changes
+
+**Assignees must be live**:
+Who may act on a step is decided on every authorization check, never frozen when the step activates. Resolve from the current roles/permissions/org chart so a changed permission, a new person in the role, or a manager who resigned or is on leave takes effect immediately on already-open steps:
+```php
+Dynaflow::forWorkflow(PurchaseOrder::class, 'approve')
+    ->resolveAssigneesUsing()
+    ->execute(fn (DynaflowStep $step, DynaflowInstance $instance) => User::permission("approve.{$step->key}")->get());
+```
+Resolvers may return a collection, models or ids. Return `null` to fall back to stored rows; return an empty list to mean "nobody yet".
+No assignees means nobody can act: the instance stays pending on the step until someone qualifies, and `RSE\DynaFlow\Events\StepAwaitingAssignee` fires on activation so the app can alert or escalate. Do not add a fallback that lets any user approve.
+
+Snapshot mode (approvers frozen at activation, e.g. an SAP-style "no retro approver swap" policy) is an opt-in policy, not the default: store rows in a `whenStepActivated` hook and make the resolver return `null` for tenants that chose it. Offer it as a setting, and pair it with delegation so a vacation does not stall the step.
 
 **Stateless automation**:
 1. Set step `type` to stateless (e.g., `notification`, `http`)
@@ -144,6 +156,9 @@ Use `resolveWorkflowUsing()` to pick different Dynaflows for same topic/action b
 - Forget to check `isBypassed()` in hooks for exception users
 - Use same topic/action for different workflow types (use different topics instead)
 - Give an inactive step multiple outgoing transitions (ambiguous skip → exception)
+- Make an activation-time snapshot in `dynaflow_step_assignees` the only authorization source: it goes stale when permissions change. Resolve live with `resolveAssigneesUsing()`, and keep snapshot as an opt-in per-tenant policy (see "Assignees must be live")
+- Treat an empty assignee list as "anyone may act"
+- Use `{{env:*}}` placeholders (removed; they leaked secrets). Use `{{config:*}}` for safe values
 
 ## Engine Methods
 

@@ -13,6 +13,7 @@ use RSE\DynaFlow\Enums\DynaflowStatus;
 use RSE\DynaFlow\Events\DynaflowCancelled;
 use RSE\DynaFlow\Events\DynaflowCompleted;
 use RSE\DynaFlow\Events\DynaflowStarted;
+use RSE\DynaFlow\Events\StepAwaitingAssignee;
 use RSE\DynaFlow\Events\StepTransitioned;
 use RSE\DynaFlow\Exceptions\StepActivationLoopException;
 use RSE\DynaFlow\Models\Dynaflow;
@@ -981,6 +982,9 @@ class DynaflowEngine
                     $this->skipInactiveStep($instance, $step, $user, $decision);
                 } elseif ($step->isAutoExecutable()) {
                     $this->autoStepExecutor->execute($instance, $step, $user);
+                } elseif (! $step->is_final && ! $this->validator->hasAssignees($step, $instance)) {
+                    // nobody can act yet; the instance waits here until someone is assigned
+                    event(new StepAwaitingAssignee($instance, $step));
                 }
             } else {
                 $this->logger->debug('Step activation hook advanced instance — skipping engine continuation', [

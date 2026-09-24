@@ -362,6 +362,10 @@ class DynaflowEngineTest extends TestCase
         $step3 = DynaflowStep::factory()->create(['dynaflow_id' => $dynaflow->id]);
 
         $step1->allowedTransitions()->attach($step2->id);
+        $step1->assignees()->create([
+            'assignable_type' => $user->getMorphClass(),
+            'assignable_id'   => $user->getKey(),
+        ]);
 
         $instance = DynaflowInstance::factory()->create([
             'dynaflow_id'       => $dynaflow->id,

@@ -218,12 +218,16 @@ DynaflowStepAssignee::create([
     'assignable_id' => $managerId,
 ]);
 
-// Or assign a role/group
-DynaflowStepAssignee::create([
-    'dynaflow_step_id' => $step1->id,
-    'assignable_type' => Role::class,
-    'assignable_id' => $managerRoleId,
-]);
+```
+
+Stored assignees match the acting user by type and id. A step with no assignees cannot be acted on by anyone; the instance stays pending on it until someone is assigned.
+
+For roles, permissions or anything that changes over time (a manager resigns or goes on leave), resolve assignees live instead of storing them. The resolver runs on every authorization check:
+
+```php
+Dynaflow::forWorkflow(Post::class, 'update')
+    ->resolveAssigneesUsing()
+    ->execute(fn (DynaflowStep $step) => User::permission("approve.{$step->key}")->get());
 ```
 
 ## Executing Workflow Steps

@@ -231,13 +231,17 @@ $preview = $post->getWithPendingChanges();
 ## Events
 
 ```php
-use RSE\DynaFlow\Events\{DynaflowStarted, StepTransitioned, DynaflowCompleted, DynaflowCancelled};
+use RSE\DynaFlow\Events\{DynaflowStarted, StepTransitioned, DynaflowCompleted, DynaflowCancelled, StepAwaitingAssignee, StepExpired};
 
 Event::listen(DynaflowStarted::class, fn($event) => ...);
 Event::listen(StepTransitioned::class, fn($event) => ...);
 Event::listen(DynaflowCompleted::class, fn($event) => ...);
 Event::listen(DynaflowCancelled::class, fn($event) => ...);
+Event::listen(StepAwaitingAssignee::class, fn($event) => ...); // $event->instance, $event->step: human step activated, nobody assigned
+Event::listen(StepExpired::class, fn($event) => ...);          // $event->outcome: 'reject' | 'accept'
 ```
+
+`StepAwaitingAssignee` fires after `whenStepActivated` hooks, so rows those hooks store count. Check on demand with `app(DynaflowValidator::class)->hasAssignees($step, $instance)`.
 
 ## Multiple Workflows per Model
 
