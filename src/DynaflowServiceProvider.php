@@ -13,6 +13,7 @@ use RSE\DynaFlow\Actions\JoinActionHandler;
 use RSE\DynaFlow\Actions\ParallelActionHandler;
 use RSE\DynaFlow\Actions\ScriptActionHandler;
 use RSE\DynaFlow\Actions\SubWorkflowActionHandler;
+use RSE\DynaFlow\Console\Commands\ProcessExpiredSteps;
 use RSE\DynaFlow\Contracts\JobTenantResolver;
 use RSE\DynaFlow\Services\ActionHandlerRegistry;
 use RSE\DynaFlow\Services\AutoStepExecutor;
@@ -75,6 +76,10 @@ class DynaflowServiceProvider extends ServiceProvider
         $this->registerBuiltInActionHandlers();
 
         if ($this->app->runningInConsole()) {
+            $this->commands([
+                ProcessExpiredSteps::class,
+            ]);
+
             $this->publishes([
                 __DIR__ . '/../config/dynaflow.php' => config_path('dynaflow.php'),
             ], 'dynaflow-config');

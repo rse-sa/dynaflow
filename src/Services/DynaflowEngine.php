@@ -562,6 +562,9 @@ class DynaflowEngine
      * Transition to target step
      * Automatically completes workflow if target step is final
      *
+     * Pass `authorize: false` only for system actions (e.g. step timeouts)
+     * where $user is recorded as the actor but is not an assignee.
+     *
      * @throws \Exception
      * @throws \Throwable
      */
@@ -571,7 +574,8 @@ class DynaflowEngine
         mixed $user,
         string $decision,
         ?string $notes = null,
-        array $context = []
+        array $context = [],
+        bool $authorize = true,
     ): DynaflowContext {
         if (! $instance->isPending()) {
             throw new Exception('Dynaflow instance is not pending');
@@ -587,7 +591,7 @@ class DynaflowEngine
             'user_id'     => $user->getKey(),
         ]);
 
-        if (! $this->validator->canUserExecuteStep($sourceStep, $user, $instance)) {
+        if ($authorize && ! $this->validator->canUserExecuteStep($sourceStep, $user, $instance)) {
             $this->logger->debug('Authorization failed', ['step_key' => $sourceStep?->key, 'user_id' => $user->getKey()]);
             throw new Exception('User not authorized to execute this step');
         }
