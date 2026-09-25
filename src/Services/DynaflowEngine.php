@@ -627,6 +627,8 @@ class DynaflowEngine
         }
 
         return DB::transaction(function () use ($instance, $targetStep, $ctx) {
+            $this->lockPendingInstance($instance);
+
             // Calculate duration
             $durationSeconds = $this->calculateDuration($instance, $ctx->sourceStep);
 
@@ -771,6 +773,8 @@ class DynaflowEngine
         );
 
         return DB::transaction(function () use ($instance, $ctx, $context) {
+            $this->lockPendingInstance($instance);
+
             // Calculate duration
             $durationSeconds = $this->calculateDuration($instance, $ctx->sourceStep);
 
@@ -808,6 +812,26 @@ class DynaflowEngine
 
             return $ctx;
         });
+    }
+
+    /**
+     * Lock the instance row and re-check it against the in-memory copy, so two
+     * requests acting at once (double click, two approvers) cannot both move it
+     * or run the completion/cancel hooks twice. Must run inside a transaction.
+     *
+     * @throws \Exception
+     */
+    protected function lockPendingInstance(DynaflowInstance $instance): void
+    {
+        $locked = $instance->newQuery()->whereKey($instance->getKey())->lockForUpdate()->firstOrFail();
+
+        if (! $locked->isPending()) {
+            throw new Exception('Dynaflow instance is not pending');
+        }
+
+        if ($locked->current_step_id != $instance->current_step_id) {
+            throw new Exception('Dynaflow instance has moved to another step');
+        }
     }
 
     /**
